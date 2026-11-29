@@ -9,6 +9,7 @@ export const FELLOWSHIPS = {
   SMART: { label: "SMART", full: "SMART Recovery" },
   WELLBRIETY: { label: "Wellbriety", full: "Wellbriety and Native-led recovery" },
   ALANON: { label: "Al-Anon", full: "Al-Anon (for families and friends)" },
+  CR: { label: "CR", full: "Celebrate Recovery" },
   OTHER: { label: "Other", full: "Other recovery groups" },
 };
 
