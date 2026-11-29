@@ -23,6 +23,7 @@ const PLAY_URL = "https://play.google.com/store/apps/details?id=com.manypaths.me
 const APP_STORE_URL = "https://apps.apple.com/us/app/many-paths-recovery-meetings/id6836968521";
 const SITE = "manypathsmeetings.com";
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const count = (n) => `${n} meeting${n === 1 ? "" : "s"}`;
 
 /** A heads-up on holidays: most lists don't say when a church or club closes for one. */
 function holidayNotice(date, t) {
@@ -339,7 +340,7 @@ function nearList() {
       if (state.showEarlier) out.push(...earlier.map((r) => card(r, now, true)));
     }
   } else {
-    out.push(sectionLabel(`${dayTitle(date, t)} · ${rows.length} meetings`), ...rows.map((r) => card(r, now)));
+    out.push(sectionLabel(`${dayTitle(date, t)} · ${count(rows.length)}`), ...rows.map((r) => card(r, now)));
   }
   out.push(footer());
   return out.join("");
@@ -467,7 +468,7 @@ function onlineList() {
     if (upcoming.length) out.push(sectionLabel(`Starting in the next 3 hours · ${upcoming.length}`), ...paged(upcoming, (r) => card(r, now)));
     if (current.length) out.push(sectionLabel(`Already started · ${current.length}`), ...current.map((r) => card(r, now)));
   } else {
-    out.push(sectionLabel(`${dayTitle(date, t)} · ${rows.length} meetings`), ...paged(rows, (r) => card(r, now, date === t && ended(r, now))));
+    out.push(sectionLabel(`${dayTitle(date, t)} · ${count(rows.length)}`), ...paged(rows, (r) => card(r, now, date === t && ended(r, now))));
   }
   if (state.loaded && !state.onlineLoaded) out.push(`<p class="muted small center">Still gathering online AA and NA meetings…</p>`);
   out.push(footer());
@@ -697,7 +698,7 @@ function aboutView() {
   const order = { OK: 0, STALE: 1, RESTRICTED: 2, ERROR: 3 };
   const rows = [...relevant].sort((x, y) => (order[x.state] ?? 4) - (order[y.state] ?? 4) || x.source.name.localeCompare(y.source.name))
     .map((s) => {
-      const text = s.state === "OK" ? `${s.count} meetings` + (s.source.copyOf ? " · copied from their public page" : "")
+      const text = s.state === "OK" ? count(s.count) + (s.source.copyOf ? " · copied from their public page" : "")
         : s.state === "STALE" ? `${s.count} meetings · kept from an earlier day`
           : s.state === "RESTRICTED" ? "Only shared with apps they approve. See their website."
             : `Couldn't load${s.message ? `: ${s.message}` : ""}`;
@@ -1502,7 +1503,7 @@ function weekGrid() {
   return `<div class="week">${cols.map(([d, rows]) => {
     const holiday = holidayOn(d);
     return `<section class="wcol${d === addDays(t, state.dayOffset) ? " on" : ""}">
-      <h3><span>${esc(dayChipLabel(d, t))}</span><small>${rows.filter((r) => !r.closed).length} meetings</small></h3>
+      <h3><span>${esc(dayChipLabel(d, t))}</span><small>${count(rows.filter((r) => !r.closed).length)}</small></h3>
       ${holiday ? `<p class="wholiday" title="Some places close on holidays">${esc(cap(holiday))}</p>` : ""}
       ${rows.map((r) => `<a class="witem${r.closed ? " closed" : ""}" href="#/m/${encodeURIComponent(r.m.key)}" data-action="open" data-key="${esc(r.m.key)}">
         <span class="wtime">${esc(clock(r.start, r.tz))}</span><span class="wdot" style="background:${pinColor(r.m.fellowship)}"></span><span class="wname">${esc(r.m.name)}${r.closed ? " (not meeting)" : ""}</span></a>`).join("") || `<p class="muted small">No meetings</p>`}
