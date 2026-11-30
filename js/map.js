@@ -94,6 +94,9 @@ let host = null;
 let theme = null;
 let pending = null;
 let onPick = null;
+let onSearchHere = null;
+let searchButton = null;
+let located = false;
 let lastFit = "";
 let popup = null;
 
@@ -127,11 +130,33 @@ function features(points, selected) {
   };
 }
 
+const miles = (a, b) => {
+  const r = Math.PI / 180;
+  const h = Math.sin(((b.lat - a.lat) * r) / 2) ** 2 +
+    Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lng - a.lng) * r) / 2) ** 2;
+  return 7918 * Math.asin(Math.sqrt(h));
+};
+
+/** The search distance as a ring on the map ("within 15 miles" made visible). */
+function areaShape(center, radiusMiles) {
+  const dLat = radiusMiles / 69;
+  const dLng = radiusMiles / (69 * Math.cos((center.lat * Math.PI) / 180));
+  const ring = Array.from({ length: 73 }, (_, i) => {
+    const a = (i / 72) * 2 * Math.PI;
+    return [center.lng + dLng * Math.cos(a), center.lat + dLat * Math.sin(a)];
+  });
+  return { type: "Feature", geometry: { type: "Polygon", coordinates: [ring] }, properties: {} };
+}
+
 function addLayers() {
   if (map.getSource("meetings")) return;
   const css = getComputedStyle(document.documentElement);
   const ring = css.getPropertyValue("--surface").trim() || "#ffffff";
   const ringOn = css.getPropertyValue("--text").trim() || "#13262b";
+  const area = theme === "dark" ? "#7fd3d6" : "#0a6970";
+  map.addSource("area", { type: "geojson", data: empty });
+  map.addLayer({ id: "area-fill", type: "fill", source: "area", paint: { "fill-color": area, "fill-opacity": 0.06 } });
+  map.addLayer({ id: "area-line", type: "line", source: "area", paint: { "line-color": area, "line-opacity": 0.55, "line-width": 1.5, "line-dasharray": [3, 2] } });
   map.addSource("meetings", { type: "geojson", data: empty });
   map.addLayer({
     id: "meetings",
@@ -151,9 +176,11 @@ function flush() {
   if (!pending || !map?.getSource("meetings")) return;
   const { center, radiusMiles, points, selected } = pending;
   map.getSource("meetings").setData(features(points, selected));
+  map.getSource("area")?.setData(areaShape(center, radiusMiles));
   const fitId = `${center.lat},${center.lng},${radiusMiles}`;
   if (fitId !== lastFit) {
     lastFit = fitId;
+    showSearchHere(false);
     const dLat = radiusMiles / 69;
     const dLng = radiusMiles / (69 * Math.cos((center.lat * Math.PI) / 180));
     map.fitBounds([[center.lng - dLng, center.lat - dLat], [center.lng + dLng, center.lat + dLat]], { padding: 24, duration: 0 });
@@ -170,7 +197,7 @@ function flush() {
  * Draws [points] ({key, lat, lng, color, title, time, place}) in [el], fitted to [center] and
  * [radiusMiles]; [selected] gets the big pin, and clicking a pin calls [pick] with its key.
  */
-export async function drawMap(el, { center, radiusMiles, points, selected, pick }) {
+export async function drawMap(el, { center, radiusMiles, points, selected, pick, searchHere }) {
   try {
     gl = await loadLib();
   } catch {
@@ -179,6 +206,7 @@ export async function drawMap(el, { center, radiusMiles, points, selected, pick 
   }
   if (!el.isConnected) return;
   onPick = pick;
+  onSearchHere = searchHere;
   pending = { center, radiusMiles, points, selected };
   const want = wantedTheme();
   if (!map || host !== el) {
@@ -197,8 +225,37 @@ export async function drawMap(el, { center, radiusMiles, points, selected, pick 
     });
     map.touchZoomRotate.disableRotation();
     map.addControl(new gl.NavigationControl({ showCompass: false }), "top-right");
+    // "Where am I": a dot for the person's own spot. The browser asks first, and the position
+    // stays in the browser (the map is drawn here; nothing is sent anywhere).
+    const locate = new gl.GeolocateControl({
+      positionOptions: { enableHighAccuracy: false, timeout: 20000, maximumAge: 10 * 60000 },
+      trackUserLocation: false,
+      showAccuracyCircle: false,
+      fitBoundsOptions: { maxZoom: 13 },
+    });
+    locate.on("geolocate", () => { located = true; });
+    map.addControl(locate, "top-right");
     themeControl = new ThemeControl();
     map.addControl(themeControl, "top-right");
+    searchButton = document.createElement("button");
+    searchButton.type = "button";
+    searchButton.className = "map-search";
+    searchButton.textContent = "Search this area";
+    searchButton.hidden = true;
+    searchButton.addEventListener("click", () => {
+      const c = map.getCenter();
+      showSearchHere(false);
+      onSearchHere?.(c.lat, c.lng);
+    });
+    el.append(searchButton);
+    // After the map is dragged, zoomed or sent to the person's spot, well away from the search:
+    // offer to search there instead.
+    map.on("moveend", (e) => {
+      if (!e.originalEvent && !located) return;
+      located = false;
+      const c = map.getCenter();
+      showSearchHere(miles({ lat: c.lat, lng: c.lng }, pending.center) > 2);
+    });
     popup = new gl.Popup({ closeButton: false, closeOnClick: false, offset: 12, className: "pin-tip" });
     map.on("load", () => { addLayers(); flush(); });
     map.on("click", "meetings", (e) => onPick?.(e.features[0].properties.key));
@@ -224,6 +281,10 @@ export async function drawMap(el, { center, radiusMiles, points, selected, pick 
   }
 }
 
+function showSearchHere(show) {
+  if (searchButton) searchButton.hidden = !show || !onSearchHere;
+}
+
 /** After a panel is dragged to a new size. */
 export function resizeMap() {
   map?.resize();
@@ -235,5 +296,6 @@ export function forgetMap() {
   map = null;
   host = null;
   themeControl = null;
+  searchButton = null;
   lastFit = "";
 }

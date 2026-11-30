@@ -1556,6 +1556,15 @@ function deskMap(selected) {
     radiusMiles: state.radius,
     points,
     selected,
+    searchHere: view === "near" ? async (lat, lng) => {
+      let name = null;
+      try {
+        name = nearestPlace(await loadPlaces(), lat, lng);
+      } catch {
+        // the label is a nicety
+      }
+      setArea({ lat, lng, label: name ?? "This map area" });
+    } : null,
     pick: (key) => {
       if (route().view !== "detail") deskReturn = route().view;
       history.pushState(null, "", `#/m/${encodeURIComponent(key)}`);

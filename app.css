@@ -682,6 +682,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
   .dempty h2 { font-size: 19px; }
   .pin-tip .maplibregl-popup-content { padding: 6px 10px; border-radius: 8px; background: var(--surface); color: var(--text); font: 600 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; box-shadow: var(--shadow); }
   .map-theme { display: grid; place-items: center; }
+  .map-search { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 2; border: 0; border-radius: 999px;
+    padding: 8px 16px; background: var(--brand); color: var(--on-brand); font: 600 14px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 25%); cursor: pointer; }
+  .map-search[hidden] { display: none; }
   .map-theme svg { width: 18px; height: 18px; fill: #333; }
   .pin-tip .maplibregl-popup-tip { border-top-color: var(--surface); border-bottom-color: var(--surface); }
   .toast { bottom: 24px; }
