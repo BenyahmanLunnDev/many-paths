@@ -1,5 +1,6 @@
 // The map on wide screens: MapLibre drawing OpenFreeMap's vector maps (OpenStreetMap data), so
-// streets and labels stay sharp on any screen, in light or dark to match. Free, with no account
+// streets and labels stay sharp on any screen, in light or dark (the page's, or the map's own
+// sun/moon button). Free, with no account
 // or key, and no tracking. Loaded only when a computer-sized window needs it. Meetings at the
 // same place share one pin.
 
@@ -26,6 +27,66 @@ function loadLib() {
 }
 
 const dark = () => matchMedia("(prefers-color-scheme: dark)").matches;
+
+// The map can be light or dark on its own (the sun/moon button), whatever the page uses. The
+// choice is remembered in this browser only; with none, the map follows the computer's setting.
+const PREF = "mp.mapTheme";
+const savedTheme = () => {
+  try {
+    const v = localStorage.getItem(PREF);
+    return v === "light" || v === "dark" ? v : null;
+  } catch {
+    return null;
+  }
+};
+const wantedTheme = () => savedTheme() ?? (dark() ? "dark" : "light");
+
+const SUN = "M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zM2 13h2c.55 0 1-.45 1-1s-.45-1-1-1H2c-.55 0-1 .45-1 1s.45 1 1 1zm18 0h2c.55 0 1-.45 1-1s-.45-1-1-1h-2c-.55 0-1 .45-1 1s.45 1 1 1zM11 2v2c0 .55.45 1 1 1s1-.45 1-1V2c0-.55-.45-1-1-1s-1 .45-1 1zm0 18v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1zM5.99 4.58a.996.996 0 0 0-1.41 0 .996.996 0 0 0 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41L5.99 4.58zm12.37 12.37a.996.996 0 0 0-1.41 0 .996.996 0 0 0 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0a.996.996 0 0 0 0-1.41l-1.06-1.06zm1.06-10.96a.996.996 0 0 0 0-1.41.996.996 0 0 0-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06zM7.05 18.36a.996.996 0 0 0 0-1.41.996.996 0 0 0-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06z";
+const MOON = "M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z";
+
+/** The sun/moon button under the zoom buttons. */
+class ThemeControl {
+  onAdd() {
+    this.box = document.createElement("div");
+    this.box.className = "maplibregl-ctrl maplibregl-ctrl-group";
+    this.button = document.createElement("button");
+    this.button.type = "button";
+    this.button.className = "map-theme";
+    this.button.addEventListener("click", () => {
+      const next = theme === "dark" ? "light" : "dark";
+      try {
+        localStorage.setItem(PREF, next);
+      } catch {
+        // still switches for now
+      }
+      restyle(next);
+    });
+    this.box.append(this.button);
+    this.update();
+    return this.box;
+  }
+
+  update() {
+    const toLight = theme === "dark";
+    const label = toLight ? "Light map" : "Dark map";
+    this.button.title = label;
+    this.button.setAttribute("aria-label", label);
+    this.button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${toLight ? SUN : MOON}"/></svg>`;
+  }
+
+  onRemove() {
+    this.box.remove();
+  }
+}
+let themeControl = null;
+
+function restyle(next) {
+  theme = next;
+  // A full reload, not a diff: a diffed switch drops the pins and never fires "style.load".
+  map.setStyle(STYLE[next], { diff: false });
+  map.once("style.load", () => { addLayers(); flush(); });
+  themeControl?.update();
+}
 
 let gl = null;
 let map = null;
@@ -119,7 +180,7 @@ export async function drawMap(el, { center, radiusMiles, points, selected, pick 
   if (!el.isConnected) return;
   onPick = pick;
   pending = { center, radiusMiles, points, selected };
-  const want = dark() ? "dark" : "light";
+  const want = wantedTheme();
   if (!map || host !== el) {
     map?.remove();
     host = el;
@@ -136,6 +197,8 @@ export async function drawMap(el, { center, radiusMiles, points, selected, pick 
     });
     map.touchZoomRotate.disableRotation();
     map.addControl(new gl.NavigationControl({ showCompass: false }), "top-right");
+    themeControl = new ThemeControl();
+    map.addControl(themeControl, "top-right");
     popup = new gl.Popup({ closeButton: false, closeOnClick: false, offset: 12, className: "pin-tip" });
     map.on("load", () => { addLayers(); flush(); });
     map.on("click", "meetings", (e) => onPick?.(e.features[0].properties.key));
@@ -151,9 +214,7 @@ export async function drawMap(el, { center, radiusMiles, points, selected, pick 
     return;
   }
   if (theme !== want) {
-    theme = want;
-    map.setStyle(STYLE[want]);
-    map.once("style.load", () => { addLayers(); flush(); });
+    restyle(want);
     return;
   }
   map.resize();
@@ -173,5 +234,6 @@ export function forgetMap() {
   map?.remove();
   map = null;
   host = null;
+  themeControl = null;
   lastFit = "";
 }
