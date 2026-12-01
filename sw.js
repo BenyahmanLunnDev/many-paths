@@ -1,6 +1,6 @@
 // Offline support. The app's own files are served from the cache and refreshed in the
 // background; meeting lists come from the network when it answers, else the last copy.
-const VERSION = "2026-12-01.3";
+const VERSION = "2026-12-01.4";
 const SHELL = `shell-${VERSION}`;
 const DATA = "data-v1";
 const SHELL_FILES = [
@@ -11,7 +11,10 @@ const SHELL_FILES = [
 ];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(SHELL).then((cache) => cache.addAll(SHELL_FILES)).then(() => self.skipWaiting()));
+  // "reload": the browser may hold the old files for hours, and a new version must start with new files.
+  event.waitUntil(caches.open(SHELL)
+    .then((cache) => cache.addAll(SHELL_FILES.map((f) => new Request(f, { cache: "reload" }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
@@ -44,7 +47,10 @@ self.addEventListener("fetch", (event) => {
     // The app itself: answer from the cache at once, fetch the latest for next time.
     event.respondWith(caches.open(SHELL).then(async (cache) => {
       const hit = await cache.match(request, { ignoreSearch: true });
-      const fresh = fetch(request).then((response) => {
+      // "no-cache" asks the server whether the file changed (cheap when it hasn't), so a fix reaches
+      // people on their next visit instead of hours later.
+      // (Page loads keep their own request, so a redirect still works.)
+      const fresh = fetch(request.mode === "navigate" ? request : new Request(request, { cache: "no-cache" })).then((response) => {
         if (response.ok) cache.put(request, response.clone());
         return response;
       });
