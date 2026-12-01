@@ -10,6 +10,8 @@ export const FELLOWSHIPS = {
   WELLBRIETY: { label: "Wellbriety", full: "Wellbriety and Native-led recovery" },
   ALANON: { label: "Al-Anon", full: "Al-Anon (for families and friends)" },
   CR: { label: "CR", full: "Celebrate Recovery" },
+  DDA: { label: "DDA", full: "Dual Diagnosis Anonymous" },
+  NAMI: { label: "NAMI", full: "NAMI (mental health support groups)" },
   OTHER: { label: "Other", full: "Other recovery groups" },
 };
 
