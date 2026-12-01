@@ -12,6 +12,11 @@ export const FELLOWSHIPS = {
   CR: { label: "CR", full: "Celebrate Recovery" },
   DDA: { label: "DDA", full: "Dual Diagnosis Anonymous" },
   NAMI: { label: "NAMI", full: "NAMI (mental health support groups)" },
+  CA: { label: "CA", full: "Cocaine Anonymous" },
+  OA: { label: "OA", full: "Overeaters Anonymous" },
+  CODA: { label: "CoDA", full: "Co-Dependents Anonymous" },
+  SLAA: { label: "S.L.A.A.", full: "Sex and Love Addicts Anonymous" },
+  NARANON: { label: "Nar-Anon", full: "Nar-Anon (for families and friends)" },
   OTHER: { label: "Other", full: "Other recovery groups" },
 };
 
