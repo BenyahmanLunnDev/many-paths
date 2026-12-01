@@ -1,9 +1,10 @@
 // Fetching meeting lists in the browser. Everything comes from the daily copy on GitHub
-// Pages (many-paths-data), except NA near a place, which is asked live from NA's own
-// meeting database with a rounded point. Group websites are never contacted from here.
+// Pages (many-paths-data), NA included: the data job splits NA's daily export into map
+// squares and the page loads the squares near the chosen place. Group websites and NA's
+// live search are never contacted from here.
 
 import { bmltNearbyUrl, parseBmlt, parseTsml } from "./parse.js";
-import { covers, dedupe, resolveTimeZones } from "./rows.js";
+import { covers, dedupe, resolveTimeZones, squaresNear } from "./rows.js";
 import { parseHelplines } from "./places.js";
 import { dateIn, viewerZone } from "./time.js";
 
@@ -54,7 +55,26 @@ export function relevantSources(sources, area) {
 
 const parsedFeeds = new Map(); // id → { stamp, meetings }
 
+/** NA near [area] from the daily copy's map squares (the same fields NA's live search returns). */
+async function loadSquares(source, manifest, area, radius) {
+  const index = await getJson(DATA + source.squares);
+  // A wide fixed circle, as the live search used, so changing the distance doesn't reload.
+  const keys = squaresNear(index, area.lat, area.lng, radius <= 50 ? 60 : 110);
+  const stamp = `${index.generatedAt}|${keys.join(",")}`;
+  const memo = parsedFeeds.get(source.id);
+  let meetings = memo?.stamp === stamp ? memo.meetings : null;
+  if (!meetings) {
+    const dir = source.squares.slice(0, source.squares.lastIndexOf("/") + 1);
+    const parts = await Promise.all(keys.map((k) => getJson(`${DATA}${dir}${k}.json`)));
+    meetings = parseBmlt(parts.flat(), source);
+    parsedFeeds.set(source.id, { stamp, meetings });
+  }
+  const report = manifest.sources?.[source.id];
+  return { ...ok(source, meetings), state: report?.status === "previous" ? "STALE" : "OK", fetchedAt: index.generatedAt };
+}
+
 async function loadSource(source, manifest, area, radius, today) {
+  if (source.kind === "BMLT_NEARBY" && source.squares) return loadSquares(source, manifest, area, radius);
   if (source.kind === "BMLT_NEARBY") {
     const url = bmltNearbyUrl(source.url, area.lat, area.lng, radius);
     const memo = parsedFeeds.get(source.id);

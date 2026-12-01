@@ -19,6 +19,28 @@ export function distanceTo(area, m) {
   return area && hasCoordinates(m) ? miles(area.lat, area.lng, m.lat, m.lng) : null;
 }
 
+/**
+ * The one-degree map squares (keys "lat_lng" of the south-west corner, as many-paths-data's
+ * NA index lists them) that come within [radiusMiles] of a point.
+ */
+export function squaresNear(index, lat, lng, radiusMiles) {
+  const have = index?.squares ?? {};
+  const dLat = radiusMiles / 69;
+  const dLng = radiusMiles / (69 * Math.max(0.05, Math.cos(rad(lat))));
+  const keys = [];
+  for (let a = Math.floor(lat - dLat); a <= Math.floor(lat + dLat); a++) {
+    for (let b = Math.floor(lng - dLng); b <= Math.floor(lng + dLng); b++) {
+      const west = ((b + 180) % 360 + 360) % 360 - 180; // across the date line
+      const key = `${a}_${west}`;
+      if (!(key in have) || keys.includes(key)) continue;
+      const nearLat = Math.min(Math.max(lat, a), a + 1);
+      const nearLng = Math.min(Math.max(lng, b), b + 1);
+      if (miles(lat, lng, nearLat, nearLng) <= radiusMiles) keys.push(key);
+    }
+  }
+  return keys;
+}
+
 export function covers(source, lat, lng) {
   const regional = source.centerLat != null && source.centerLng != null && source.radiusMiles != null;
   return !regional || miles(lat, lng, source.centerLat, source.centerLng) <= source.radiusMiles;

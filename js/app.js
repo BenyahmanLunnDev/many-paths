@@ -735,7 +735,7 @@ function aboutView() {
       </section>
       <section class="card-block">
         <h2>Privacy</h2>
-        <p>No account, no ads, no tracking. Your place, distance and saved meetings stay in this browser. To find NA meetings, NA's meeting database is sent a point rounded to about 7 miles. Town names you type are looked up in a list that comes with the meeting data; only a place it doesn't know is looked up on OpenStreetMap. On a computer, the map comes from OpenFreeMap (made from OpenStreetMap), which sees the map area your browser asks for, as any website would.</p>
+        <p>No account, no ads, no tracking. Your place, distance and saved meetings stay in this browser. NA meetings come from the same daily copy as every other list, so nothing about your place goes to NA. Town names you type are looked up in a list that comes with the meeting data; only a place it doesn't know is looked up on OpenStreetMap. On a computer, the map comes from OpenFreeMap (made from OpenStreetMap), which sees the map area your browser asks for, as any website would.</p>
         <p>${ext(PRIVACY_URL, "Read the full privacy policy", "link")}</p>
       </section>
       <section class="card-block">

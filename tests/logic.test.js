@@ -7,7 +7,7 @@ import { bmltLanguageName, fromTsmlCodes, looksNonEnglish } from "../js/language
 import { fromBmlt, fromMeetingGuide } from "../js/labels.js";
 import { bmltNearbyUrl, parseBmlt, parseTsml } from "../js/parse.js";
 import { dateIn, nextOccurrence, occurrenceOn, timeRange, zonedTime } from "../js/time.js";
-import { dedupe, matches, nearbyRows, onlineRows, resolveTimeZones } from "../js/rows.js";
+import { dedupe, matches, nearbyRows, onlineRows, resolveTimeZones, squaresNear } from "../js/rows.js";
 import { linesNear, nearestPlace, parseHelplines, searchPlaces } from "../js/places.js";
 import { listShareText, weekShareText } from "../js/share.js";
 import { placeLine } from "../js/model.js";
@@ -177,6 +177,18 @@ test("time zones and occurrences", () => {
   const closed = { ...tuesday, skip: ["2026-10-27"] };
   assert.equal(dateIn(nextOccurrence(closed, during + 3600000), PT), "2026-11-03");
   assert.equal(timeRange(start, start + 3600000, PT), "7:00–8:00 PM");
+});
+
+test("NA map squares near a place", () => {
+  const index = { squares: { "44_-124": 37, "44_-123": 80, "45_-123": 120, "43_-124": 5, "47_-123": 9, "-17_179": 2, "-17_-180": 1 } };
+  // Eugene (44.05, -123.09), 60 miles: its own square and the ones next to it that have meetings.
+  // (Square 45_-123 starts 66 miles north, so it's left out at 60 and loaded at 110.)
+  assert.deepEqual(squaresNear(index, 44.05, -123.09, 60).sort(), ["43_-124", "44_-123", "44_-124"]);
+  assert.deepEqual(squaresNear(index, 44.05, -123.09, 110).sort(), ["43_-124", "44_-123", "44_-124", "45_-123"]);
+  assert.deepEqual(squaresNear(index, 44.05, -123.09, 2), ["44_-124"]);
+  assert.deepEqual(squaresNear({ squares: {} }, 44.05, -123.09, 60), []);
+  // Fiji, across the date line.
+  assert.deepEqual(squaresNear(index, -16.5, 179.9, 30).sort(), ["-17_-180", "-17_179"]);
 });
 
 test("lists", () => {
