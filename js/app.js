@@ -1381,13 +1381,15 @@ function deskBar(view) {
     const whens = [["soon", "Starting soon"], ...Array.from({ length: 7 }, (_, i) => [i, dayChipLabel(addDays(t, i), t)])];
     const rows = onlineFor(date, state.englishOnly);
     const hidden = state.englishOnly ? onlineFor(date, false).length - rows.length : 0;
+    // Each fellowship's count leaves out the fellowship filter, so picking AA doesn't zero the others.
+    const everyFellowship = onlineRows({ ...state, fellowships: [] }, date, Date.now(), { englishOnly: state.englishOnly });
     return `<div class="brow">
         <div class="bchips" role="group" aria-label="When">${whens.map(([v, label]) => chip({ action: "online-when", value: String(v), on: state.onlineWhen === v, label })).join("")}</div>
         ${chip({ action: "english", on: state.englishOnly, label: "English only", count: hidden > 0 ? `${hidden} hidden` : null })}
         <span class="muted small">Times in ${esc(zoneShort(Date.now(), viewerZone()))}</span>
       </div>
       <div class="brow">
-        <div class="bchips" role="group" aria-label="Fellowship">${fellowshipChips2(onlineFellowships(state), (f) => rows.filter((r) => r.m.fellowship === f).length)}</div>
+        <div class="bchips" role="group" aria-label="Fellowship">${fellowshipChips2(onlineFellowships(state), (f) => everyFellowship.filter((r) => r.m.fellowship === f).length)}</div>
         ${typeMenu(onlineRows(withoutTypes, date, Date.now(), { englishOnly: state.englishOnly }))}
       </div>`;
   }
@@ -1398,7 +1400,7 @@ function deskBar(view) {
       <span class="muted small">Online meetings don't need a place. They're in the Online tab.</span></div>`;
   }
   const date = addDays(t, state.dayOffset);
-  const rows = nearbyRows(state, date);
+  const everyFellowship = nearbyRows({ ...state, fellowships: [] }, date);
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = addDays(t, i);
     const holiday = holidayOn(d);
@@ -1413,7 +1415,7 @@ function deskBar(view) {
       <div class="fseg" role="group" aria-label="Layout"><button class="${state.deskView === "list" ? "on" : ""}" data-action="desk-view" data-value="list" aria-pressed="${state.deskView === "list"}">List</button><button class="${state.deskView === "week" ? "on" : ""}" data-action="desk-view" data-value="week" aria-pressed="${state.deskView === "week"}">Week</button></div>
     </div>
     <div class="brow">
-      <div class="bchips" role="group" aria-label="Fellowship">${fellowshipChips2(nearbyFellowships(state), (f) => rows.filter((r) => r.m.fellowship === f && !r.closed).length)}</div>
+      <div class="bchips" role="group" aria-label="Fellowship">${fellowshipChips2(nearbyFellowships(state), (f) => everyFellowship.filter((r) => r.m.fellowship === f && !r.closed).length)}</div>
       ${typeMenu(nearbyRows(withoutTypes, date))}
       ${lines.length ? `<button class="bchip" data-action="lines">${icon("phone", "icon tiny")}<span>Phone lines</span></button>` : ""}
     </div>`;
@@ -1459,10 +1461,11 @@ function deskFilters(view) {
     const rows = onlineFor(date, state.englishOnly);
     const hidden = state.englishOnly ? onlineFor(date, false).length - rows.length : 0;
     const base = onlineRows(withoutTypes, date, Date.now(), { englishOnly: state.englishOnly });
+    const everyFellowship = onlineRows({ ...state, fellowships: [] }, date, Date.now(), { englishOnly: state.englishOnly });
     return fbox("When", whens.map(([v, label]) => optionRow({ action: "online-when", value: String(v), on: state.onlineWhen === v, label, single: true })).join("") +
         `<p class="muted small fnote">Times are in your time zone (${esc(zoneShort(Date.now(), viewerZone()))}).</p>`) +
       fbox("Language", optionRow({ action: "english", on: state.englishOnly, label: "English only", count: hidden > 0 ? `${hidden} hidden` : null })) +
-      fbox("Fellowship", fellowshipRows(onlineFellowships(state), (f) => rows.filter((r) => r.m.fellowship === f).length)) +
+      fbox("Fellowship", fellowshipRows(onlineFellowships(state), (f) => everyFellowship.filter((r) => r.m.fellowship === f).length)) +
       fbox("Meeting type", typeCounts(base).map(([label, n]) => optionRow({ action: "type", value: label, on: state.types.includes(label), label, count: n, title: describe(label) ?? "" })).join("") || `<p class="muted small">No types listed.</p>`);
   }
   if (!state.area) {
@@ -1477,12 +1480,12 @@ function deskFilters(view) {
     const holiday = holidayOn(d);
     return optionRow({ action: "day", value: String(i), on: state.dayOffset === i, label: dayTitle(d, t) + (holiday ? " · holiday" : ""), count: n, title: holiday ? cap(holiday) : "", single: true });
   }).join("");
-  const rows = nearbyRows(state, date);
+  const everyFellowship = nearbyRows({ ...state, fellowships: [] }, date);
   return fbox("Where", `
       <button class="farea" data-action="pick-area">${icon("place", "icon brand")}<span><strong>${esc(state.area.label)}</strong><small>Change place</small></span></button>
       <div class="fseg" role="group" aria-label="Distance">${RADII.map((d) => `<button class="${state.radius === d ? "on" : ""}" data-action="desk-radius" data-value="${d}" aria-pressed="${state.radius === d}">${d} mi</button>`).join("")}</div>`) +
     fbox("Day", days, `<div class="fseg small" role="group" aria-label="Layout"><button class="${state.deskView === "list" ? "on" : ""}" data-action="desk-view" data-value="list" aria-pressed="${state.deskView === "list"}">List</button><button class="${state.deskView === "week" ? "on" : ""}" data-action="desk-view" data-value="week" aria-pressed="${state.deskView === "week"}">Week</button></div>`) +
-    fbox("Fellowship", fellowshipRows(nearbyFellowships(state), (f) => rows.filter((r) => r.m.fellowship === f && !r.closed).length)) +
+    fbox("Fellowship", fellowshipRows(nearbyFellowships(state), (f) => everyFellowship.filter((r) => r.m.fellowship === f && !r.closed).length)) +
     fbox("Meeting type", typeCounts(nearbyRows(withoutTypes, date)).map(([label, n]) => optionRow({ action: "type", value: label, on: state.types.includes(label), label, count: n, title: describe(label) ?? "" })).join("") || `<p class="muted small">No types listed for this day.</p>`) +
     fbox("Phone lines", `<ul class="flines">${lines.map(({ line }) => `<li><span>${esc(line.name)}</span>${line.phones.slice(0, 2).map((p) => `<a href="${esc(telUrl(p.number))}">${esc(p.number)} · ${esc(p.label)}</a>`).join("")}</li>`).join("")}<li><span>Crisis, any time</span><a href="tel:988">Call or text 988</a></li></ul>`);
 }
@@ -1494,7 +1497,8 @@ function cardActions(m) {
     if (d) out.push(ext(d, `${icon("directions", "icon tiny")} Directions`, "mini"));
   }
   if (isJoinable(m) && m.joinUrl) out.push(ext(m.joinUrl, `${icon("videocam", "icon tiny")} ${esc(joinLabel(m.joinUrl))}`, "mini"));
-  return out.length ? `<div class="card-actions">${out.join("")}</div>` : "";
+  // Always there, even empty, so every card's text columns line up.
+  return `<div class="card-actions">${out.join("")}</div>`;
 }
 
 function weekGrid() {

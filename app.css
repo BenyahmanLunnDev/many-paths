@@ -627,11 +627,12 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
   .dlist .card-main { gap: 16px; padding: 12px 0 12px 16px; }
   .dlist .when { width: 64px; }
   .dlist .when .hm { font-size: 20px; }
-  .dlist .what { gap: 2px; }
+  .dlist .what { flex: 1; gap: 2px; }
   .dlist .what h3 { font-size: 16px; }
   .dlist .where, .dlist .addr, .dlist .types { font-size: 14px; }
   .dlist .addr { display: block; color: var(--muted); }
-  .card-actions { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 0 4px 0 10px; }
+  /* One fixed-width column for the buttons, so the text before it starts in the same place on every card. */
+  .card-actions { display: flex; flex: none; flex-direction: column; align-items: stretch; gap: 6px; width: 214px; padding: 0 4px 0 10px; }
   .mini { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 14px; border-radius: 999px; background: var(--brand-soft); color: var(--on-brand-soft); font-size: 14px; font-weight: 600; text-decoration: none; white-space: nowrap; }
   .mini:hover { filter: brightness(0.96); }
   .dlist .card .fav { align-self: center; margin: 0 8px 0 0; }
@@ -647,7 +648,6 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
     .dlist .what > .where { grid-column: 2; grid-row: 1; color: var(--text); font-weight: 600; }
     .dlist .what > .addr { grid-column: 2; grid-row: 2; }
     .dlist .what > .types { grid-column: 2; grid-row: 3; }
-    .dlist .card-actions { flex-direction: row; }
   }
 
   /* ---- Week ---- */
