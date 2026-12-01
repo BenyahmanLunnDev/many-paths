@@ -30,16 +30,34 @@ export function formatMiles(d) {
   return `${Math.round(d)} mi`;
 }
 
-/** Drops listings that two sources both publish (same fellowship, day, time and name). */
+/**
+ * Drops listings that two sources both publish: same fellowship, day, time and name, and the
+ * same place (or the same online room). Meetings with one name in different towns all stay.
+ */
 export function dedupe(meetings) {
-  const seen = new Set();
+  const kept = new Map();
   return meetings.filter((m) => {
     const name = m.name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
     const key = `${m.fellowship}|${m.day}|${m.start}|${name}|${m.attendance === ONLINE}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
+    const same = kept.get(key);
+    if (same?.some((o) => samePlace(o, m))) return false;
+    if (same) same.push(m);
+    else kept.set(key, [m]);
     return true;
   });
+}
+
+const DUPLICATE_MILES = 0.5;
+const roomId = (url) => url?.match(/\/j\/(\d{9,11})/)?.[1] ?? url?.split(/[?#]/)[0].toLowerCase() ?? null;
+
+/** Whether two listings with the same name and time are one meeting (a missing detail counts as a match). */
+function samePlace(a, b) {
+  if (a.attendance === ONLINE) {
+    const ra = roomId(a.joinUrl), rb = roomId(b.joinUrl);
+    return !ra || !rb || ra === rb;
+  }
+  if (hasCoordinates(a) && hasCoordinates(b)) return miles(a.lat, a.lng, b.lat, b.lng) < DUPLICATE_MILES;
+  return true;
 }
 
 /**

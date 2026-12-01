@@ -73,7 +73,7 @@ function tsmlMeeting(o, source, today) {
     joinUrl: isWebUrl(joinUrl) ? joinUrl : null,
     joinNotes: nullableTags(str(o, "conference_url_notes")),
     joinPhone: str(o, "conference_phone"),
-    phone: str(o, "phone") ?? str(o, "contact_1_phone"),
+    phone: str(o, "phone"),
     listingUrl: isWebUrl(listingUrl) ? listingUrl : null,
     updated: str(o, "updated")?.slice(0, 10) ?? null,
     english,

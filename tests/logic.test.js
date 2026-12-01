@@ -192,6 +192,13 @@ test("lists", () => {
   const noTz = { ...base, key: "e", day: 1, start: 600, tz: null, lat: 44.06, lng: -123.1 };
   assert.equal(resolveTimeZones([near, noTz])[1].tz, PT);
   assert.equal(dedupe([near, { ...near, key: "z", name: "TEST!" }]).length, 1);
+  // One name in two towns is two meetings (Salem's DDA was hidden behind Eugene's).
+  assert.equal(dedupe([near, { ...near, key: "y", lat: 44.94, lng: -123.03 }]).length, 2);
+  assert.equal(dedupe([near, { ...near, key: "x", lat: near.lat + 0.002 }]).length, 1);
+  assert.equal(dedupe([online, { ...online, key: "w", joinUrl: "https://zoom.us/j/123456789" }]).length, 2);
+  assert.equal(dedupe([online, { ...online, key: "v", joinUrl: "https://zoom.us/j/1?pwd=x" }]).length, 1);
+  const room = { ...online, joinUrl: "https://zoom.us/j/84935395086" };
+  assert.equal(dedupe([room, { ...room, key: "u", joinUrl: "https://us02web.zoom.us/j/84935395086?pwd=x" }]).length, 1);
   assert.equal(matches({ ...near, name: "Friendship Group", types: ["Open"] }, "friendship open"), true);
   assert.equal(matches({ ...near, name: "Friendship Group", types: [] }, "friendship tuesday"), false);
   // "Oregon" finds addresses that say "OR"; "new york" finds "NY".
