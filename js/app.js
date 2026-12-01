@@ -626,7 +626,10 @@ function detailView(key) {
       : `From ${esc(source?.name ?? fl(m.fellowship).full)}`}</p>
     ${m.listingUrl ? `<p>${ext(m.listingUrl, `Open the live listing ${icon("openInNew", "icon tiny")}`, "link")}</p>` : ""}
     <p class="muted small">Schedules change, especially around holidays. Check the live listing or call before a first visit.</p>
-    <p>${ext(problemMail(m, r), `${icon("flag", "icon tiny")} Report a problem with this listing`, "link")}</p>`));
+    ${m.feedbackUrl
+      ? `<p>${ext(m.feedbackUrl, `${icon("flag", "icon tiny")} Report a problem to ${esc(source?.name ?? "the list's owner")}`, "link")}</p>
+    <p class="muted small">${ext(problemMail(m, r), "Or tell Many Paths", "link")}</p>`
+      : `<p>${ext(problemMail(m, r), `${icon("flag", "icon tiny")} Report a problem with this listing`, "link")}</p>`}`));
 
   return back + `<main class="detail">${detailHead(m)}${sections.join("")}</main>`;
 }
@@ -749,6 +752,7 @@ function aboutView() {
         <p>A flyer to print and a picture to post, for anyone who'd like to tell others about Many Paths.</p>
         <p><a class="btn tonal" href="#/flyer">${icon("image")} Flyer and picture</a></p>
         <p>Questions, or a listing that's wrong? <a class="link" href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a></p>
+        <p>Run a meeting list? <a class="link" href="for-list-owners/">What Many Paths does with your list</a>, and how to share a key, send corrections or be removed.</p>
         <p>${ext(SOURCE_URL, "Free and open source (GPL-3.0)", "link")} · ${ext(DATA.replace(/v1\/$/, ""), "Today's data report", "link")}</p>
       </section>
     </main>`;

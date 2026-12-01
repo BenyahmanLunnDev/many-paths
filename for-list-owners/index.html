@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>For meeting-list owners · Many Paths</title>
+<meta name="description" content="What Many Paths, a free recovery meeting finder, does with your public meeting list, and how you stay in control: credit and links back, no personal contacts, no youth meetings, corrections, removal and sharing keys.">
+<link rel="canonical" href="https://manypathsmeetings.com/for-list-owners/">
+<link rel="icon" href="../icons/favicon.svg" type="image/svg+xml">
+<style>
+  :root { --bg: #eef3f2; --card: #ffffff; --fg: #161d1d; --muted: #3f4c4d; --line: #c4cfce; --link: #0a6970; --code: #e2ebea; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0d1415; --card: #172021; --fg: #dde4e3; --muted: #b9c6c6; --line: #3e4a4a; --link: #80d4da; --code: #223031; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  header.page { margin-bottom: 8px; }
+  header.page a { color: var(--link); text-decoration: none; font-weight: 600; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 12px 0 8px; }
+  h2 { font-size: 21px; margin: 0 0 8px; }
+  .lead { color: var(--muted); font-size: 18px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 18px 8px; margin: 16px 0; }
+  ul { padding-left: 22px; }
+  li { margin: 6px 0; }
+  a { color: var(--link); }
+  code { background: var(--code); border-radius: 6px; padding: 2px 6px; font-size: 15px; overflow-wrap: anywhere; }
+  .small { font-size: 15px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header class="page"><a href="../">← Many Paths</a></header>
+  <h1>For meeting-list owners</h1>
+  <p class="lead">Many Paths is a free meeting finder for iPhone, Android and the web. It shows recovery meetings from many
+  fellowships in one place. If your intergroup, central office, district, area, service body or recovery center publishes a
+  meeting list, this page says exactly what Many Paths does with it and how you stay in control.</p>
+
+  <section>
+    <h2>Who makes it</h2>
+    <p>Many Paths is made by one person, Benyahman Lunn, in Eugene, Oregon. He works in the recovery field, and his job
+    includes driving people to meetings. He built Many Paths because finding the right meeting meant checking a dozen
+    different websites. There's no company and no investors, and Many Paths earns nothing: no ads, no paid listings,
+    no treatment-center referrals, no accounts and no tracking. It isn't affiliated with or endorsed by AA, NA, Al-Anon or
+    any other fellowship or organization.</p>
+  </section>
+
+  <section>
+    <h2>What we do with your list</h2>
+    <ul>
+      <li><strong>Credit and a link back.</strong> Every meeting says which list it came from and links to its page on
+        your website, with a reminder to check the live listing before a first visit.</li>
+      <li><strong>One polite copy, not traffic from every phone.</strong> A small job reads open lists once a day (public
+        meeting pages about once a week) and publishes a trimmed copy that the apps download. When our copy can't be
+        reached, the Android app may read an open list directly. The job identifies itself honestly in your server logs as
+        <code>ManyPaths/1.0 (daily meeting-list copy; +https://manypathsmeetings.com/for-list-owners/)</code>.</li>
+      <li><strong>Your changes show up the next day.</strong> We don't edit meetings. Your list is the source.</li>
+      <li><strong>Anyone can see what we read.</strong> The
+        <a href="https://benyahmanlunndev.github.io/many-paths-data/">data status page</a> lists every list, when it was
+        last read and how many meetings it had. All the code is public on
+        <a href="https://github.com/BenyahmanLunnDev/many-paths-data">GitHub</a>.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>What we never do</h2>
+    <ul>
+      <li><strong>No personal contact details.</strong> Contact names, emails and phone numbers, payment handles, authors
+        and edit links are dropped before anything is published.</li>
+      <li><strong>No youth meetings.</strong> Alateen, Narateen and other teen meetings from family groups are never
+        listed.</li>
+      <li><strong>No Al-Anon or Nar-Anon passcodes.</strong> Online meeting passcodes are taken out of links and notes, so
+        people get them from your own page.</li>
+      <li><strong>No getting around your settings.</strong> A list set to "restricted" is never read without a key you
+        give us. We follow robots.txt and never work around bot checks or blocks.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Restricted lists and public pages</h2>
+    <p>Many AA lists are set to "restricted" only because that's the 12 Step Meeting List plugin's default. For some of
+    those, Many Paths keeps a dated copy of the meetings your public meetings page already shows. It reads the page about
+    once a week, and only if your robots.txt allows it. The app labels these meetings as copied from your website on a
+    date, with a link back. If you share a key, we switch to your real feed. If you'd rather not be listed, we remove it.</p>
+  </section>
+
+  <section>
+    <h2>Corrections</h2>
+    <p>Every meeting has a "Report a problem" link. If your list publishes its own correction link, the website sends
+    people straight there. Otherwise the report comes to us, and we pass it to your office so it can be fixed at the
+    source.</p>
+  </section>
+
+  <section>
+    <h2>You're in control</h2>
+    <ul>
+      <li><strong>To be removed:</strong> email <a href="mailto:hello@manypathsmeetings.com">hello@manypathsmeetings.com</a>
+        with your website's address. No reason needed. We take it down promptly, usually the same day, and won't add it
+        back unless you ask.</li>
+      <li><strong>To share a restricted list:</strong> in WordPress, open your 12 Step Meeting List settings (Meetings →
+        Import &amp; Settings), find the sharing section, and add Many Paths as an authorized app. The plugin makes a key
+        you can revoke anytime. Email it with your website's address. The key is kept as a private secret on our build
+        server, never in the app or in public code.</li>
+      <li><strong>No feed?</strong> A public Google Sheet in Meeting Guide columns, or a public calendar link, works too.
+        A Meeting Guide-format sheet also works with AA's own Meeting Guide app.</li>
+      <li><strong>Questions:</strong> <a href="mailto:hello@manypathsmeetings.com">hello@manypathsmeetings.com</a>. A
+        person reads every message.</li>
+    </ul>
+  </section>
+
+  <p class="small">See also: <a href="https://benyahmanlunndev.github.io/many-paths-data/privacy.html">privacy policy</a> ·
+  <a href="https://github.com/BenyahmanLunnDev/many-paths">website code</a> ·
+  <a href="https://github.com/BenyahmanLunnDev/many-paths-data">data code</a> · <a href="../">Many Paths</a></p>
+</main>
+</body>
+</html>
