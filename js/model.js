@@ -7,6 +7,7 @@ export const FELLOWSHIPS = {
   DHARMA: { label: "Dharma", full: "Recovery Dharma" },
   CMA: { label: "CMA", full: "Crystal Meth Anonymous" },
   SMART: { label: "SMART", full: "SMART Recovery" },
+  LIFERING: { label: "LifeRing", full: "LifeRing Secular Recovery" },
   WELLBRIETY: { label: "Wellbriety", full: "Wellbriety and Native-led recovery" },
   ALANON: { label: "Al-Anon", full: "Al-Anon (for families and friends)" },
   CR: { label: "CR", full: "Celebrate Recovery" },
