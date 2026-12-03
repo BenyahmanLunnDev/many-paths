@@ -752,6 +752,7 @@ function aboutView() {
         <p>A flyer to print and a picture to post, for anyone who'd like to tell others about Many Paths.</p>
         <p><a class="btn tonal" href="#/flyer">${icon("image")} Flyer and picture</a></p>
         <p>Questions, or a listing that's wrong? <a class="link" href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a></p>
+        <p><a class="link" href="changes/">What's new</a>: every meeting list added or taken off, and why, and what changed in each version.</p>
         <p>Run a meeting list? <a class="link" href="for-list-owners/">What Many Paths does with your list</a>, and how to share a key, send corrections or be removed.</p>
         <p>${ext(SOURCE_URL, "Free and open source (GPL-3.0)", "link")} · ${ext(DATA.replace(/v1\/$/, ""), "Today's data report", "link")}</p>
       </section>
