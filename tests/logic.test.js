@@ -249,6 +249,12 @@ test("shared text", () => {
   const text = listShareText("Meetings", [r], { extras: { copied: [{ source: { name: "EVI", website: "https://e.org" }, date: "Oct 17" }] } });
   assert.match(text, /^Meetings\n\n7:00 PM( PDT)? · AA · Downtown\n {3}First Church, 1166 Oak St, Eugene, OR/);
   assert.match(text, /EVI meetings were copied from their website on Oct 17 and may have changed: https:\/\/e.org/);
+  const declined = listShareText("Meetings", [r], { extras: { missing: [
+    { name: "Oahu Intergroup of Hawaii (AA)", fellowship: "AA", website: "https://oahuaa.org/meetings/", askedNotToList: "2026-12-02" },
+    { name: "Austin Intergroup", fellowship: "AA", website: "https://austinaa.org" },
+  ] } });
+  assert.match(declined, /Not included: Oahu Intergroup of Hawaii \(AA\) asked not to be listed\. Its meetings are on its website: https:\/\/oahuaa.org\/meetings\//);
+  assert.match(declined, /Not included: Austin Intergroup \(AA\) only shares its list on its website/);
   const week = weekShareText("Eugene, OR", 15, [["2026-10-20", [r]], ["2026-10-21", []]], "2026-10-20");
   assert.match(week, /TUESDAY, OCT 20/);
   assert.match(week, /No meetings listed/);

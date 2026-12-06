@@ -66,7 +66,9 @@ function footer({ missing = [], copied = [] } = {}) {
     for (const s of missing) {
       const fl = FELLOWSHIPS[s.fellowship]?.label ?? "";
       const name = s.name.includes(fl) ? s.name : `${s.name} (${fl})`;
-      out.push(`Not included: ${name} only shares its list on its website` + (s.website ? `: ${s.website}` : "."));
+      out.push(s.askedNotToList
+        ? `Not included: ${name} asked not to be listed. Its meetings are on its website` + (s.website ? `: ${s.website}` : ".")
+        : `Not included: ${name} only shares its list on its website` + (s.website ? `: ${s.website}` : "."));
     }
   }
   out.push("", "Listings change, especially around holidays. Check the group's own listing or call before a first visit.",

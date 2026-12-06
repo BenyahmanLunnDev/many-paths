@@ -364,6 +364,14 @@ function restrictedNearby() {
     .sort((x, y) => dist(x) - dist(y));
 }
 
+/** Area links that cover the chosen place, groups that asked not to be listed first. */
+function linksNearby() {
+  const a = state.area;
+  if (!a) return [];
+  return state.sources.filter((s) => s.kind === "LINK" && s.centerLat != null && covers(s, a.lat, a.lng))
+    .sort((x, y) => (y.askedNotToList ? 1 : 0) - (x.askedNotToList ? 1 : 0));
+}
+
 function areaNotices() {
   const out = [];
   const restricted = restrictedNearby();
@@ -374,12 +382,17 @@ function areaNotices() {
       `Last copied ${esc(copy.date ?? "recently")}. Times and places can change; check their list before a first visit.`,
       copy.source.website ? ext(copy.source.website, "Open", "text-btn") : "", true));
   }
-  // Places whose list isn't in a form apps can read (Chicago, New Orleans...): point to it.
-  const elsewhere = state.sources.filter((s) => s.kind === "LINK" && s.centerLat != null && covers(s, state.area.lat, state.area.lng));
+  // Groups that asked not to be listed (Oahu) say so, so nobody thinks they were overlooked. Then places
+  // whose list isn't in a form apps can read yet (Chicago, New Orleans...). Both point to the group's own list.
+  const elsewhere = linksNearby();
   for (const s of elsewhere.slice(0, 2)) {
-    out.push(notice(`${esc(s.name)} isn't in Many Paths yet`,
-      "Their meeting list is on their own website. Meetings shown here come from the other lists that cover this area.",
-      s.website ? ext(s.website, "Open their list", "text-btn") : "", true));
+    out.push(s.askedNotToList
+      ? notice(`${esc(s.name)} asked not to be listed`,
+        "Many Paths honors that, so their meetings aren't shown here. Their own website has them; the meetings below come from other lists.",
+        s.website ? ext(s.website, "Open their list", "text-btn") : "", true)
+      : notice(`${esc(s.name)} isn't in Many Paths yet`,
+        "Their meeting list is on their own website. Meetings shown here come from the other lists that cover this area.",
+        s.website ? ext(s.website, "Open their list", "text-btn") : "", true));
   }
   const missing = restricted.filter((r) => !copied.some((c) => c.source.copyOf === r.id));
   if (missing.length) {
@@ -1052,7 +1065,10 @@ function shareExtras() {
   return {
     lines: state.area ? linesNear(state.helplines, state.area) : [],
     copied,
-    missing: restricted.filter((r) => !copied.some((c) => c.source.copyOf === r.id)),
+    missing: [
+      ...linksNearby().filter((s) => s.askedNotToList),
+      ...restricted.filter((r) => !copied.some((c) => c.source.copyOf === r.id)),
+    ],
   };
 }
 
