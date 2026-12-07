@@ -378,10 +378,12 @@ button { font: inherit; color: inherit; }
 .plan-form .chips { padding: 2px 0; }
 .pf-label { display: block; margin: 0 2px 6px; color: var(--muted); font-size: 14px; font-weight: 600; }
 .pf-hint { margin: 6px 2px 0; }
-.pf-times { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
-.tbox { display: grid; gap: 2px; padding: 10px 14px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); cursor: pointer; }
+/* Side by side when each box has room for "12:30 PM" and its clock; stacked when it doesn't. */
+.pf-times { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(152px, 100%), 1fr)); gap: 10px; }
+.tbox { container-type: inline-size; display: grid; gap: 2px; padding: 10px 14px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); cursor: pointer; }
 .tbox > span { color: var(--muted); font-size: 13px; font-weight: 600; }
-.tbox input { width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* The time and its clock button take about 6.6 em: in a narrow box the text shrinks a little rather than being cut off. */
+.tbox input { width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: min(22px, 15cqi); font-weight: 700; font-variant-numeric: tabular-nums; }
 .tbox input:focus { outline: none; }
 .tbox:focus-within { box-shadow: 0 0 0 2px var(--brand); }
 .date-chip { position: relative; }
@@ -772,12 +774,16 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
   .dsearch-gap { flex: 1; }
   .dlist .plan-form { max-width: 900px; padding: 14px 16px; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
   .dlist .plan-form .tbox, .dlist .plan-form .pf-more { background: var(--surface-2); box-shadow: none; }
-  .dlist .plan-form { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; column-gap: 14px; }
-  .dlist .plan-form > div:nth-child(-n + 2) { grid-column: 1 / -1; }
-  .dlist .plan-form > .chips { align-self: center; }
+  .desk[data-view="plan"] .dlist { grid-template-columns: minmax(0, 1fr); }
   .dlist .plan-head, .dlist .plan-sum { max-width: 900px; }
   .dtab .new-dot { margin-left: 2px; }
 }
 @container (min-width: 720px) {
   .dlist .what > .plan-note { grid-column: 1 / -1; grid-row: 4; }
+}
+/* A wide list column fits the plan in two columns; a narrow one (a big map) keeps it in one. */
+@container (min-width: 820px) {
+  .dlist .plan-form { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; column-gap: 14px; }
+  .dlist .plan-form > div:nth-child(-n + 2) { grid-column: 1 / -1; }
+  .dlist .plan-form > .chips { align-self: center; }
 }
