@@ -207,6 +207,10 @@ test("lists", () => {
   // One name in two towns is two meetings (Salem's DDA was hidden behind Eugene's).
   assert.equal(dedupe([near, { ...near, key: "y", lat: 44.94, lng: -123.03 }]).length, 2);
   assert.equal(dedupe([near, { ...near, key: "x", lat: near.lat + 0.002 }]).length, 1);
+  // The copy that says where it is wins over one with no map point, whichever comes first.
+  const noPoint = { ...near, key: "np", lat: null, lng: null };
+  assert.deepEqual(dedupe([noPoint, far, near]).map((m) => m.key), [near.key, far.key]);
+  assert.deepEqual(dedupe([near, noPoint]).map((m) => m.key), [near.key]);
   assert.equal(dedupe([online, { ...online, key: "w", joinUrl: "https://zoom.us/j/123456789" }]).length, 2);
   assert.equal(dedupe([online, { ...online, key: "v", joinUrl: "https://zoom.us/j/1?pwd=x" }]).length, 1);
   const room = { ...online, joinUrl: "https://zoom.us/j/84935395086" };

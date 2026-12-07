@@ -57,16 +57,24 @@ export function formatMiles(d) {
  * same place (or the same online room). Meetings with one name in different towns all stay.
  */
 export function dedupe(meetings) {
+  // When only one copy says where it is, that copy is kept, so the meeting can still be found by
+  // distance (North Orange County's list leaves out the map points Orange County's has).
   const kept = new Map();
-  return meetings.filter((m) => {
+  const out = [];
+  for (const m of meetings) {
     const name = m.name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
     const key = `${m.fellowship}|${m.day}|${m.start}|${name}|${m.attendance === ONLINE}`;
-    const same = kept.get(key);
-    if (same?.some((o) => samePlace(o, m))) return false;
-    if (same) same.push(m);
-    else kept.set(key, [m]);
-    return true;
-  });
+    const same = kept.get(key) ?? [];
+    kept.set(key, same);
+    const i = same.find((j) => samePlace(out[j], m));
+    if (i === undefined) {
+      same.push(out.length);
+      out.push(m);
+    } else if (!hasCoordinates(out[i]) && hasCoordinates(m)) {
+      out[i] = m;
+    }
+  }
+  return out;
 }
 
 const DUPLICATE_MILES = 0.5;
