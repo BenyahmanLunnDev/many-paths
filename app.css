@@ -371,6 +371,46 @@ button { font: inherit; color: inherit; }
 .plain-list { margin: 4px 0 12px; padding-left: 20px; display: grid; gap: 6px; }
 .link { font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
 
+/* ---- Plan ahead ---- */
+
+.plan-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 4px 16px 12px; }
+.plan-form > * { min-width: 0; }
+.plan-form .chips { padding: 2px 0; }
+.pf-label { display: block; margin: 0 2px 6px; color: var(--muted); font-size: 14px; font-weight: 600; }
+.pf-hint { margin: 6px 2px 0; }
+.pf-times { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.tbox { display: grid; gap: 2px; padding: 10px 14px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); cursor: pointer; }
+.tbox > span { color: var(--muted); font-size: 13px; font-weight: 600; }
+.tbox input { width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tbox input:focus { outline: none; }
+.tbox:focus-within { box-shadow: 0 0 0 2px var(--brand); }
+.date-chip { position: relative; }
+.date-chip input { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.pf-more { border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+.pf-more > summary { display: flex; align-items: center; gap: 8px; padding: 10px 14px; list-style: none; cursor: pointer; }
+.pf-more > summary::-webkit-details-marker { display: none; }
+.pf-sum { flex: 1; display: grid; min-width: 0; }
+.pf-sum .pf-label { margin: 0; font-size: 13px; }
+.pf-sum strong { font-weight: 600; }
+.pf-more[open] > summary > .icon { transform: rotate(180deg); }
+.pf-body { display: grid; gap: 4px; padding: 0 14px 14px; }
+.pf-body.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.pf-body .pf-label { margin-top: 6px; }
+.plan-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.plan-head .text-btn { display: inline-flex; align-items: center; gap: 6px; }
+.plan-sum { font-size: 15px; }
+.plan-note { color: var(--brand); font-size: 14px; font-weight: 600; }
+.plan-note.warn { color: var(--error); }
+.plan-note.muted { color: var(--muted); font-weight: 500; }
+.plan-how ol { display: grid; gap: 2px; margin: 4px 0 0; padding-left: 20px; font-size: 14px; }
+.plan-foot { margin-top: 6px; }
+.saved-place { display: flex; align-items: center; }
+.field.plain input { padding-left: 14px; }
+.saved-place .suggestion { flex: 1; min-width: 0; }
+.new-dot { display: inline-block; padding: 1px 6px; border-radius: 999px; background: var(--brand); color: var(--on-brand); font-size: 10.5px; font-weight: 700; line-height: 1.4; letter-spacing: 0.2px; }
+.tab { position: relative; }
+.tab .new-dot { position: absolute; top: 0; left: calc(50% + 12px); }
+
 /* ---- Bottom tabs ---- */
 
 .tabs {
@@ -722,4 +762,22 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
   .dtab { padding: 8px 11px; }
   .dtop-actions .btn span { display: none; }
   .dtop-actions .btn { padding: 6px 10px; }
+}
+
+/* Plan ahead on wide screens: the plan sits above its results, and the map shows what fits. */
+@media (min-width: 1100px) {
+  .desk[data-view="plan"] { grid-template-columns: 0 0 minmax(420px, 1fr) 8px var(--w-side); }
+  .desk[data-view="plan"][data-map="false"][data-detail="false"] { grid-template-columns: 0 0 minmax(420px, 1fr) 0 0; }
+  .desk[data-view="plan"] .dfilters, .desk[data-view="plan"] [data-split="filters"], .desk[data-view="plan"] .dbar { display: none; }
+  .dsearch-gap { flex: 1; }
+  .dlist .plan-form { max-width: 900px; padding: 14px 16px; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
+  .dlist .plan-form .tbox, .dlist .plan-form .pf-more { background: var(--surface-2); box-shadow: none; }
+  .dlist .plan-form { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; column-gap: 14px; }
+  .dlist .plan-form > div:nth-child(-n + 2) { grid-column: 1 / -1; }
+  .dlist .plan-form > .chips { align-self: center; }
+  .dlist .plan-head, .dlist .plan-sum { max-width: 900px; }
+  .dtab .new-dot { margin-left: 2px; }
+}
+@container (min-width: 720px) {
+  .dlist .what > .plan-note { grid-column: 1 / -1; grid-row: 4; }
 }

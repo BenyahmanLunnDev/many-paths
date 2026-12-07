@@ -136,6 +136,23 @@ export function loadPlaces() {
   return placesPromise;
 }
 
+/**
+ * A starting place for Plan ahead on OpenStreetMap: a street address, or a place the town list
+ * doesn't know. Only called when someone presses search, never while they type.
+ */
+export async function searchAddress(query) {
+  const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&countrycodes=us,ca,pr,gu,vi,as,mp&q=" +
+    encodeURIComponent(query);
+  const results = await getJson(url, 15000);
+  return (Array.isArray(results) ? results : []).map((r) => {
+    const a = r.address ?? {};
+    const town = a.city ?? a.town ?? a.village ?? a.hamlet ?? a.suburb ?? a.county ?? null;
+    const street = a.road ? [a.house_number, a.road].filter(Boolean).join(" ") : null;
+    const label = [street ?? r.name, town].filter(Boolean).join(", ") || r.display_name;
+    return { label, lat: Number(r.lat), lng: Number(r.lon), town: !street };
+  }).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+}
+
 /** OpenStreetMap's search, only for places the meeting index doesn't know. */
 export async function searchOpenStreetMap(query) {
   const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&countrycodes=us,ca,pr,gu,vi,as,mp&q=" +

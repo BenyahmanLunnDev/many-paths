@@ -1,11 +1,11 @@
 // Many Paths on the web: the screens. Logic lives in the other modules; this file reads
 // state, writes HTML (every piece of feed text goes through esc()), and handles taps.
 
-import { DATA, loadCatalog, loadHelplines, loadMeetings, loadPlaces, searchOpenStreetMap } from "./data.js";
-import { ATTENDANCE_LABEL, FELLOWSHIPS, HYBRID, IN_PERSON, ONLINE, isJoinable, placeLine } from "./model.js";
+import { DATA, loadCatalog, loadHelplines, loadMeetings, loadPlaces, searchAddress, searchOpenStreetMap } from "./data.js";
+import { ATTENDANCE_LABEL, FELLOWSHIPS, FELLOWSHIP_ORDER, HYBRID, IN_PERSON, ONLINE, isJoinable, placeLine } from "./model.js";
 import { describe } from "./labels.js";
 import {
-  covers, distanceTo, ended, formatMiles, groupMeetings, inProgress, miles, nearbyFellowships, nearbyRows,
+  covers, dedupe, distanceTo, ended, formatMiles, groupMeetings, inProgress, miles, nearbyFellowships, nearbyRows,
   onlineFellowships, onlineRows, row, savedRows,
 } from "./rows.js";
 import { icsFileName, meetingIcs } from "./calendar.js";
@@ -13,10 +13,14 @@ import { drawMap, forgetMap, resizeMap } from "./map.js";
 import { linesNear, nearestPlace, searchPlaces } from "./places.js";
 import { directionsUrl, listShareText, meetingShareText, weekShareText } from "./share.js";
 import {
-  addDays, clock, clockParts, copiedDate, dateIn, dayChipLabel, dayList, dayTitle, differsFromViewer, holidayOn,
+  DAY_MS, addDays, clock, clockParts, copiedDate, dateIn, dayChipLabel, dayList, dayTitle, differsFromViewer, holidayOn, isIsoDate,
   nextOccurrence, relativeDay, shortDate, statusText, timeRange, upcomingSkips, viewerZone, weekly, zoneOf, zoneShort,
 } from "./time.js";
 import { formatPhone } from "./text.js";
+import {
+  CLOSE_CALL, EARLY_CHOICES, TRAVEL_LIMITS, cleanSettings, clockText, fitNote, inputTime, mainCovers, missNote,
+  parseInputTime, plan as makePlan, planSummary, travelMinutes, tripSummary,
+} from "./plan.js";
 import { icon } from "./icons.js";
 
 const PLAY_URL = "https://play.google.com/store/apps/details?id=com.manypaths.meetings";
@@ -90,6 +94,22 @@ const state = {
   limit: PAGE,
 };
 
+const validPlanPlace = (p) => (validArea(p)
+  ? { name: typeof p.name === "string" && p.name.trim() ? p.name.trim().slice(0, 24) : null, lat: p.lat, lng: p.lng, label: p.label, town: p.town === true }
+  : null);
+const savedPlanPlaces = store.get("planPlaces", []);
+const planState = {
+  settings: cleanSettings(store.get("plan", null), (f) => Boolean(FELLOWSHIPS[f])),
+  places: (Array.isArray(savedPlanPlaces) ? savedPlanPlaces : []).map(validPlanPlace).filter((p) => p?.name).slice(-8),
+  from: validPlanPlace(store.get("planFrom", null)), // null: the Near me place
+  date: null, // null: today, so the plan follows the clock past midnight
+  showMisses: false,
+  missesShown: 20,
+  onlineShown: 15,
+  open: { programs: false, trip: false },
+  away: null, // the lists around a starting place Near me doesn't cover
+};
+
 // ---- Little helpers ----
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -99,6 +119,8 @@ const ext = (url, text, cls = "") => `<a class="${cls}" href="${esc(safeUrl(url)
 const fl = (f) => FELLOWSHIPS[f] ?? FELLOWSHIPS.OTHER;
 const today = () => dateIn(Date.now(), viewerZone());
 const sourceById = (id) => state.sources.find((s) => s.id === id);
+/** A meeting by key: Near me's lists, the planner's lists for another place, or a saved one. */
+const meetingByKey = (key) => state.byKey.get(key) ?? planState.away?.byKey.get(key) ?? state.favorites[key];
 const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const isAndroid = /Android/.test(navigator.userAgent);
 /** Both store buttons, the one for this phone first. */
@@ -157,13 +179,13 @@ function setArea(area) {
   refresh();
 }
 
-// ---- Routing: #/ near me, #/online, #/saved, #/about, #/get, #/flyer, #/m/<key> ----
+// ---- Routing: #/ near me, #/online, #/plan, #/saved, #/about, #/get, #/flyer, #/m/<key> ----
 
 function route() {
   const h = location.hash.replace(/^#\/?/, "");
   if (h.startsWith("m/")) return { view: "detail", key: decodeURIComponent(h.slice(2)) };
   if (h === "test" || h === "get") return { view: "get" };
-  if (["online", "saved", "about", "flyer"].includes(h)) return { view: h };
+  if (["online", "plan", "saved", "about", "flyer"].includes(h)) return { view: h };
   return { view: "near" };
 }
 
@@ -196,6 +218,7 @@ const onlineFor = (date, englishOnly) =>
 function render() {
   memoStore = new Map();
   const r = route();
+  if (r.view === "plan") markPlanSeen();
   document.body.dataset.layout = isDesk() ? "desk" : "phone";
   if (isDesk() && !["about", "get", "flyer"].includes(r.view)) return renderDesk(r);
   document.body.dataset.view = r.view;
@@ -205,7 +228,7 @@ function render() {
   else if (r.view === "flyer") app.innerHTML = flyerView();
   else app.innerHTML = mainView(r.view);
   document.title = { near: "Many Paths: recovery meetings near you and online", online: "Online meetings · Many Paths", saved: "Saved meetings · Many Paths",
-    about: "Lists and help · Many Paths", detail: "Meeting · Many Paths", get: "Get Many Paths", flyer: "Pass it on · Many Paths" }[r.view];
+    plan: "Plan ahead · Many Paths", about: "Lists and help · Many Paths", detail: "Meeting · Many Paths", get: "Get Many Paths", flyer: "Pass it on · Many Paths" }[r.view];
   if (r.view === "flyer") loadPicture();
 }
 
@@ -220,29 +243,30 @@ function updateList() {
 }
 
 function mainView(view) {
-  const title = { near: "Many Paths", online: "Online meetings", saved: "Saved meetings" }[view];
+  const title = { near: "Many Paths", online: "Online meetings", plan: "Plan ahead", saved: "Saved meetings" }[view];
   return `
     <header class="top">
       <h1>${title}</h1>
       <div class="top-actions">
-        <button class="icon-btn" data-action="toggle-search" aria-label="Search" title="Search meeting names, places and types" aria-expanded="${state.searchOpen}">${icon("search")}</button>
+        ${view === "plan" ? "" : `<button class="icon-btn" data-action="toggle-search" aria-label="Search" title="Search meeting names, places and types" aria-expanded="${state.searchOpen}">${icon("search")}</button>`}
         <button class="icon-btn" data-action="share-menu" aria-label="Share" title="${SHARE_TITLE}">${icon("share")}</button>
         <a class="icon-btn" href="#/about" aria-label="Meeting lists and help" title="Help, settings and where the meetings come from">${icon("info")}</a>
       </div>
     </header>
-    ${state.searchOpen ? `<div class="search-row"><input id="q" type="search" placeholder="Search names, places, types" value="${esc(state.query)}" autocomplete="off" enterkeyhint="search" aria-label="Search meetings"></div>` : ""}
-    ${view === "near" ? nearControls() : view === "online" ? onlineControls() : ""}
+    ${state.searchOpen && view !== "plan" ? `<div class="search-row"><input id="q" type="search" placeholder="Search names, places, types" value="${esc(state.query)}" autocomplete="off" enterkeyhint="search" aria-label="Search meetings"></div>` : ""}
+    ${view === "near" ? nearControls() : view === "online" ? onlineControls() : view === "plan" ? planForm() : ""}
     <main id="list" class="list" aria-live="polite">${listFor(view)}</main>
     ${tabBar(view)}`;
 }
 
 function tabBar(view) {
-  const tab = (id, href, name, label) =>
-    `<a href="${href}" class="tab${view === id ? " on" : ""}"${view === id ? ' aria-current="page"' : ""}>${icon(name)}<span>${label}</span></a>`;
-  return `<nav class="tabs" aria-label="Sections">${tab("near", "#/", "place", "Near me")}${tab("online", "#/online", "videocam", "Online")}${tab("saved", "#/saved", "heart", "Saved")}</nav>`;
+  const tab = (id, href, name, label, isNew = false) =>
+    `<a href="${href}" class="tab${view === id ? " on" : ""}"${view === id ? ' aria-current="page"' : ""}>${icon(name)}<span>${label}</span>${isNew ? `<span class="new-dot">New</span>` : ""}</a>`;
+  return `<nav class="tabs" aria-label="Sections">${tab("near", "#/", "place", "Near me")}${tab("online", "#/online", "videocam", "Online")}${tab("plan", "#/plan", "dateRange", "Plan", planIsNew())}${tab("saved", "#/saved", "heart", "Saved")}</nav>`;
 }
 
 function listFor(view) {
+  if (view === "plan") return isDesk() ? planForm() + planResults() : planResults();
   if (view === "online") return onlineList();
   if (view === "saved") return savedList();
   return nearList();
@@ -297,6 +321,10 @@ function nearList() {
   } else if (isAndroid && !standalone() && !store.get("androidHintDismissed", false)) {
     out.push(notice("There's an Android app", "Many Paths for Android adds home-screen widgets and one-tap directions. It's free, with no ads.",
       `${ext(PLAY_URL, "Get it on Google Play", "text-btn")}<button class="text-btn" data-action="dismiss-android">No thanks</button>`));
+  }
+  if (state.area && planIsNew() && !store.get("planIntroDismissed", false)) {
+    out.push(notice("New: Plan ahead", "Choose where you'll start and when you're free, and Many Paths shows the meetings you can get to and back from in time, with when to leave.",
+      `<a class="text-btn" href="#/plan">Try it</a><button class="text-btn" data-action="dismiss-plan-intro">No thanks</button>`));
   }
   if (!state.area) {
     out.push(`<section class="welcome">
@@ -511,6 +539,519 @@ function savedList() {
     `<p class="muted small center">Saved meetings are kept in this browser only.</p>`;
 }
 
+// ---- Plan ahead: meetings that fit a stretch of free time, counting the trip there and back ----
+// The same planner as the Android app (js/plan.js). The plan's settings and saved places stay in
+// this browser.
+
+const placeKey = (p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
+
+/** Where the plan starts: a place picked or saved for it, else the Near me place. */
+function planPlace() {
+  if (planState.from) return planState.from;
+  return state.area ? { name: null, lat: state.area.lat, lng: state.area.lng, label: state.area.label, town: false, nearMe: true } : null;
+}
+
+function planDate() {
+  const t = today();
+  return planState.date && planState.date >= t ? planState.date : t;
+}
+
+function savePlanSettings(change) {
+  planState.settings = { ...planState.settings, ...change };
+  store.set("plan", planState.settings);
+  render();
+}
+
+function startPlanFrom(place) {
+  planState.from = place;
+  store.set("planFrom", place);
+  render();
+}
+
+let awayToken = 0;
+
+/**
+ * Gets meetings ready for [place]: the Near me lists if they cover it, otherwise the lists
+ * around it, loaded here (the daily copy, as for Near me; nothing is sent anywhere).
+ */
+function preparePlan(place) {
+  if (!place || !state.sources.length) return;
+  if (mainCovers(state.area, place, state.sources, covers)) {
+    if (planState.away) {
+      awayToken++;
+      planState.away = null;
+    }
+    return;
+  }
+  const key = placeKey(place);
+  const a = planState.away;
+  if (a && a.key === key && (a.loading || !a.failed)) return;
+  const token = ++awayToken;
+  planState.away = { key, loading: true, meetings: [], statuses: [], failed: 0, byKey: new Map() };
+  loadMeetings({ area: place, radius: 25, phase: "nearby" })
+    .then((res) => ({
+      key, loading: false, meetings: res.meetings, statuses: res.statuses,
+      failed: res.statuses.filter((s) => s.state === "ERROR").length, byKey: new Map(res.meetings.map((m) => [m.key, m])),
+    }))
+    .catch((e) => ({ key, loading: false, meetings: [], statuses: [], failed: 1, error: e.message, byKey: new Map() }))
+    .then((away) => {
+      if (token !== awayToken) return;
+      planState.away = away;
+      if (route().view === "plan" || route().view === "detail") updateList();
+    });
+}
+
+const awayFor = (place) => (planState.away && planState.away.key === placeKey(place) ? planState.away : null);
+
+let combined = { stamp: "", meetings: [] };
+
+/** The plan's meetings: Near me's, or the lists around the place plus the online ones. */
+function planMeetings(place) {
+  const a = awayFor(place);
+  if (!a) return state.meetings;
+  const stamp = `${a.key}|${a.meetings.length}|${state.meetings.length}|${state.loadedAt}`;
+  if (combined.stamp !== stamp) {
+    combined = { stamp, meetings: dedupe([...a.meetings, ...state.meetings.filter((m) => m.attendance === ONLINE)]) };
+  }
+  return combined.meetings;
+}
+
+const planResult = (place, date) => memo(`plan|${placeKey(place)}|${date}`, () =>
+  makePlan(planMeetings(place), place, date, planState.settings, Date.now(), { englishOnly: state.englishOnly, viewerTz: viewerZone() }));
+
+/** How far a trip of the longest length reaches, as the crow flies, for the map. */
+function reachMiles(s) {
+  let miles = 0.5;
+  while (miles < 80 && travelMinutes(miles + 0.5, s.travel) <= s.maxTravelMinutes) miles += 0.5;
+  return miles;
+}
+
+function planForm() {
+  const s = planState.settings;
+  const t = today();
+  const date = planDate();
+  const place = planPlace();
+  const from = planState.from;
+  const chips = [];
+  chips.push(`<button class="chip${!from ? " on" : ""}" data-action="plan-from" data-value="" aria-pressed="${!from}">${icon("myLocation", "icon tiny")}Near me: ${esc(state.area?.label ?? "not set")}</button>`);
+  planState.places.forEach((p, i) => {
+    const on = Boolean(from && from.name === p.name && placeKey(from) === placeKey(p));
+    chips.push(`<button class="chip${on ? " on" : ""}" data-action="plan-from" data-value="${i}" aria-pressed="${on}">${icon("place", "icon tiny")}${esc(p.name)}</button>`);
+  });
+  if (from && !from.name) chips.push(`<button class="chip on" data-action="plan-place" aria-pressed="true">${icon("place", "icon tiny")}${esc(from.label)}</button>`);
+  chips.push(`<button class="chip" data-action="plan-place">${icon("search", "icon tiny")}Somewhere else</button>`);
+  const offset = Math.round((Date.parse(date) - Date.parse(t)) / DAY_MS);
+  const days = Array.from({ length: 7 }, (_, i) =>
+    `<button class="chip${offset === i ? " on" : ""}" data-action="plan-day" data-value="${i}" aria-pressed="${offset === i}">${dayChipLabel(addDays(t, i), t)}</button>`).join("");
+  const later = offset > 6;
+  const programs = s.fellowships.length ? FELLOWSHIP_ORDER.filter((f) => s.fellowships.includes(f)).map((f) => fl(f).label).join(", ") : "All programs";
+  const offered = FELLOWSHIP_ORDER.filter((f) => f !== "SMART" || s.fellowships.includes(f));
+  const choice = (action, value, on, label) =>
+    `<button class="chip${on ? " on" : ""}" data-action="${action}" data-value="${value}" aria-pressed="${on}">${on ? icon("check", "icon tiny") : ""}${esc(label)}</button>`;
+  return `<section class="plan-form" aria-label="Your plan">
+    <div>
+      <span class="pf-label">Starting from</span>
+      <div class="chips wrap">${chips.join("")}</div>
+      ${from?.town ? `<p class="muted small pf-hint">Times are from the middle of ${esc(from.label)}. For closer times, search a street address.</p>` : ""}
+      ${from && !from.name ? `<button class="text-btn" data-action="plan-save">Save this place as Home, Work…</button>` : ""}
+    </div>
+    <div>
+      <span class="pf-label">Day</span>
+      <div class="chips pf-days">${days}
+        <label class="chip date-chip${later ? " on" : ""}">${icon("event", "icon tiny")}<span>${later ? esc(dayChipLabel(date, t)) : "Pick a date"}</span>
+          <input type="date" id="plan-date" min="${t}" value="${later ? date : ""}" aria-label="Pick a date"></label>
+      </div>
+    </div>
+    <div class="pf-times">
+      <label class="tbox"><span>Can leave at</span><input type="time" id="plan-leave" step="300" value="${inputTime(s.leaveAfter)}"></label>
+      <label class="tbox"><span>${s.countReturn ? "Back by" : "Done by"}</span><input type="time" id="plan-back" step="300" value="${inputTime(s.backBy)}"></label>
+    </div>
+    <div class="chips wrap">${choice("plan-return", "", s.countReturn, "Count the trip back")}</div>
+    <details class="pf-more" data-open="programs"${planState.open.programs ? " open" : ""}>
+      <summary><span class="pf-sum"><span class="pf-label">Programs</span><strong>${esc(programs)}</strong></span>${icon("expand")}</summary>
+      <div class="pf-body chips wrap">
+        ${choice("plan-fellowship", "", !s.fellowships.length, "All programs")}
+        ${offered.map((f) => `<button class="chip${s.fellowships.includes(f) ? " on" : ""}" data-action="plan-fellowship" data-value="${f}" aria-pressed="${s.fellowships.includes(f)}" title="${esc(fl(f).full)}">${s.fellowships.includes(f) ? icon("check", "icon tiny") : ""}${esc(fl(f).label)}</button>`).join("")}
+      </div>
+    </details>
+    <details class="pf-more" data-open="trip"${planState.open.trip ? " open" : ""}>
+      <summary><span class="pf-sum"><span class="pf-label">Trip</span><strong>${esc(tripSummary(s))}</strong></span>${icon("expand")}</summary>
+      <div class="pf-body">
+        <span class="pf-label">Getting there</span>
+        <div class="chips wrap">${choice("plan-travel", "drive", s.travel === "drive", "Drive")}${choice("plan-travel", "walk", s.travel === "walk", "Walk")}</div>
+        <span class="pf-label">Longest trip each way</span>
+        <div class="chips wrap">${TRAVEL_LIMITS.map((m) => choice("plan-max", m, s.maxTravelMinutes === m, `${m} min`)).join("")}</div>
+        <span class="pf-label">Get there</span>
+        <div class="chips wrap">${EARLY_CHOICES.map((m) => choice("plan-early", m, s.earlyMinutes === m, m === 0 ? "On time" : `${m} min early`)).join("")}</div>
+        <div class="chips wrap">${choice("plan-online", "", s.online, "Online meetings too")}</div>
+      </div>
+    </details>
+  </section>`;
+}
+
+/** Notes about the lists around the start: weekly copies, and lists the plan can't include. */
+function planNotices(place, statuses, meetings) {
+  const out = [];
+  const near = (s) => covers(s, place.lat, place.lng) && s.centerLat != null;
+  const copied = statuses.filter((s) => s.source.copyOf && s.count > 0 && (s.state === "OK" || s.state === "STALE"));
+  const copy = copied.find((s) => near(s.source));
+  if (copy) {
+    let newest = null;
+    for (const m of meetings) if (m.sourceId === copy.source.id && m.updated && (!newest || m.updated > newest)) newest = m.updated;
+    const when = newest ? copiedDate(newest) : null;
+    out.push(notice(`${esc(copy.source.name)} meetings are copied from their website once a week`,
+      `${when ? `Last copied ${esc(when)}. ` : ""}Times and places can change; check their list before a first visit.`,
+      copy.source.website ? ext(copy.source.website, "Open", "text-btn") : "", true));
+  }
+  const dist = (s) => (s.centerLat != null ? miles(place.lat, place.lng, s.centerLat, s.centerLng) : Infinity);
+  const restricted = statuses.filter((s) => s.state === "RESTRICTED" && near(s.source) && !copied.some((c) => c.source.copyOf === s.source.id))
+    .map((s) => s.source).sort((x, y) => dist(x) - dist(y));
+  const missing = [];
+  if (restricted.length) {
+    const more = restricted.length - 1;
+    missing.push(notice(`${esc(restricted[0].name)} isn't in this plan`,
+      "They only share their meeting list with apps they approve, so their meetings aren't counted here. Their website has them." +
+        (more === 1 ? " 1 more list nearby is the same way." : more > 1 ? ` ${more} more lists nearby are the same way.` : ""),
+      restricted[0].website ? ext(restricted[0].website, "Open", "text-btn") : "", true));
+  }
+  for (const s of state.sources.filter((x) => x.kind === "LINK" && near(x)).sort((x, y) => (y.askedNotToList ? 1 : 0) - (x.askedNotToList ? 1 : 0))) {
+    missing.push(s.askedNotToList
+      ? notice(`${esc(s.name)} asked not to be listed`, "Many Paths honors that, so their meetings aren't in this plan. Their own website has them.",
+        s.website ? ext(s.website, "Open", "text-btn") : "", true)
+      : notice(`${esc(s.name)} isn't in Many Paths yet`, "Their meeting list is on their own website, so those meetings aren't in this plan.",
+        s.website ? ext(s.website, "Open", "text-btn") : "", true));
+  }
+  return [...out, ...missing.slice(0, 2)];
+}
+
+function planCard(p, now, miss = false) {
+  const s = planState.settings;
+  if (!miss) return card(p.r, now, false, { text: fitNote(p, s, clock) });
+  return card(p.r, now, true, { text: missNote(p, s, clock), kind: p.miss <= CLOSE_CALL ? "warn" : "muted" });
+}
+
+function planResults() {
+  const out = [];
+  const place = planPlace();
+  if (!store.get("planHowDismissed", false)) {
+    out.push(`<section class="notice plan-how"><div><h3>How Plan ahead works</h3><ol>
+      <li>Choose where you'll start. Save Home or Work to use again.</li>
+      <li>Set when you can leave and when you need to be back.</li>
+      <li>The meetings that fit show when to leave. Tap one for directions.</li></ol></div>
+      <div class="notice-actions"><button class="text-btn" data-action="dismiss-plan-how">Got it</button></div></section>`);
+  }
+  if (!place) {
+    out.push(`<section class="welcome"><h2>Where are you starting from?</h2>
+      <p>Choose your Near me place, or search for a starting place like your work or a hotel.</p>
+      <div class="row-btns"><button class="btn" data-action="pick-area">Set Near me</button><button class="btn tonal" data-action="plan-place">Somewhere else</button></div></section>`);
+    return out.join("");
+  }
+  preparePlan(place);
+  const away = awayFor(place);
+  const ownLists = !mainCovers(state.area, place, state.sources, covers);
+  if (!state.sources.length || (ownLists ? !away || away.loading : !state.loaded)) {
+    out.push(loadingCard(ownLists ? `Loading the meeting lists around ${place.label}.` : `Checking the lists near ${place.label}.`));
+    return out.join("");
+  }
+  const t = today();
+  const date = planDate();
+  const s = planState.settings;
+  const now = Date.now();
+  const r = planResult(place, date);
+  if (away?.failed) out.push(`<p class="warn-text small">Some meeting lists near ${esc(place.label)} didn't load. Check your connection; what loaded is below.</p>`);
+  out.push(...planNotices(place, away ? away.statuses : state.statuses, planMeetings(place)));
+  out.push(holidayNotice(date, t));
+  out.push(`<div class="plan-head">${sectionLabel(`${dayTitle(date, t)} · ${r.fits.length} ${r.fits.length === 1 ? "fits" : "fit"}`)}
+    ${r.fits.length ? `<button class="text-btn" data-action="plan-share">${icon("share", "icon tiny")} Share</button>` : ""}</div>`);
+  out.push(`<p class="muted plan-sum">${esc(planSummary(r, s, date === t ? "later today" : "that day"))}</p>`);
+  out.push(...r.fits.map((p) => planCard(p, now)));
+  const misses = r.close.length + r.others.length;
+  if (misses) {
+    out.push(`<button class="text-btn" data-action="plan-misses">${planState.showMisses ? "Hide the ones that don't fit"
+      : r.close.length ? `Show the ${misses} that don't fit (${r.close.length} miss by ${CLOSE_CALL} min or less)` : `Show the ${misses} that don't fit your times`}</button>`);
+    if (planState.showMisses) {
+      out.push(...r.close.map((p) => planCard(p, now, true)), ...r.others.slice(0, planState.missesShown).map((p) => planCard(p, now, true)));
+      if (r.others.length > planState.missesShown) out.push(`<button class="btn tonal more" data-action="plan-more-misses">Show more</button>`);
+    }
+  }
+  if (s.online) {
+    out.push(sectionLabel(`Online · ${r.online.length} in that time (${zoneShort(now, viewerZone())})`));
+    if (!state.onlineLoaded) out.push(`<p class="muted small">Still gathering online AA and NA meetings…</p>`);
+    out.push(...r.online.slice(0, planState.onlineShown).map((x) => card(x, now)));
+    if (r.online.length > planState.onlineShown) out.push(`<button class="btn tonal more" data-action="plan-more-online">Show more online meetings</button>`);
+  }
+  out.push(`<p class="muted small plan-foot">${s.travel === "walk"
+    ? "Walk times are rough guesses from distance at about 3 miles an hour."
+    : "Drive times are rough guesses from distance, with a third more on weekdays 7 to 9 AM and 4 to 6:30 PM for rush hour."} Directions on a meeting's page gives the real time.</p>`);
+  out.push(footer());
+  return out.join("");
+}
+
+function planShareText() {
+  const place = planPlace();
+  const s = planState.settings;
+  const t = today();
+  const date = planDate();
+  const r = planResult(place, date);
+  const lines = [`Meetings for ${dayTitle(date, t)}`,
+    `From ${place.label}: leave at ${clockText(s.leaveAfter)} or later, ${s.countReturn ? "back" : "done"} by ${clockText(s.backBy)}`, ""];
+  for (const p of r.fits.slice(0, 30)) {
+    const m = p.r.m;
+    lines.push(`${clock(p.r.start, p.r.tz)}  ${fl(m.fellowship).label}: ${m.name}`);
+    const where = [...new Set([m.locationName, m.address].filter(Boolean))].join(", ");
+    if (where) lines.push(where);
+    lines.push(fitNote(p, s, clock), "");
+  }
+  lines.push(`${s.travel === "walk" ? "Walk" : "Drive"} times are estimates. From Many Paths: https://${SITE}`);
+  return lines.join("\n");
+}
+
+function planPlaceDialog() {
+  const dialog = openDialog(`
+    <form method="dialog" class="sheet-body">
+      <div class="sheet-head"><h2>Starting from</h2><button class="icon-btn" value="close" aria-label="Close">${icon("close")}</button></div>
+      <button type="button" class="btn wide" data-action="plan-here">${icon("myLocation")} Where I am now</button>
+      <p class="error" id="plan-place-error" role="alert" hidden></p>
+      <label class="field">
+        <span class="sr-only">Address, city or ZIP</span>
+        ${icon("search")}
+        <input id="plan-q" type="search" placeholder="Address, city or ZIP" autocomplete="off" enterkeyhint="search">
+      </label>
+      <ul class="suggestions" id="plan-found" role="listbox" aria-label="Places"></ul>
+      <p class="muted small">A town starts from its middle. A street address is looked up on OpenStreetMap; saved places stay in this browser.</p>
+      ${planState.places.length ? `<h3>Saved places</h3><ul class="suggestions">${planState.places.map((p, i) =>
+        `<li class="saved-place"><button type="button" class="suggestion" data-action="plan-saved" data-index="${i}">${icon("place")} ${esc(p.name)} · ${esc(p.label)}</button>
+          <button type="button" class="icon-btn" data-action="plan-forget" data-index="${i}" aria-label="Forget ${esc(p.name)}">${icon("close")}</button></li>`).join("")}</ul>` : ""}
+      <div class="sheet-actions"><button class="btn" value="done">Done</button></div>
+    </form>`, "Where the plan starts");
+  const input = dialog.querySelector("#plan-q");
+  const results = dialog.querySelector("#plan-found");
+  const error = dialog.querySelector("#plan-place-error");
+  let found = [];
+  let timer = 0;
+  const say = (text) => {
+    error.textContent = text;
+    error.hidden = !text;
+  };
+  const show = (places, emptyText = "") => {
+    found = places;
+    results.innerHTML = places.map((p, i) => `<li><button type="button" class="suggestion" data-action="plan-found" data-index="${i}">${icon("place")} ${esc(p.label)}</button></li>`).join("") ||
+      (emptyText ? `<li class="muted small">${emptyText}</li>` : "");
+  };
+  const choose = (p) => {
+    if (!p) return;
+    dialog.close();
+    startPlanFrom({ name: null, lat: p.lat, lng: p.lng, label: p.label, town: p.town !== false });
+  };
+  // Town names come from the town list; anything with a number is an address for OpenStreetMap.
+  const go = async () => {
+    const q = input.value.trim();
+    if (!q) return dialog.close();
+    clearTimeout(timer);
+    say("");
+    if (!/\d/.test(q) || /^\d{5}$/.test(q)) {
+      try {
+        const hits = searchPlaces(await loadPlaces(), q);
+        if (hits[0]) return choose({ ...hits[0], town: true });
+      } catch {
+        // falls through to the address search
+      }
+    }
+    results.innerHTML = `<li class="muted small">Looking it up on OpenStreetMap…</li>`;
+    try {
+      const hits = await searchAddress(q);
+      if (hits.length === 1) return choose(hits[0]);
+      show(hits, "Couldn't find that place. Try a street address with the town, or a ZIP code.");
+    } catch {
+      show([], "Couldn't reach OpenStreetMap. Check your connection, or type a town instead.");
+    }
+  };
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (!q || /\d/.test(q) && !/^\d{1,5}$/.test(q)) return show([]);
+    timer = setTimeout(async () => {
+      try {
+        show(searchPlaces(await loadPlaces(), q).map((p) => ({ ...p, town: true })));
+      } catch {
+        show([]);
+      }
+    }, 120);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      go();
+    }
+  });
+  dialog.querySelector('button[value="done"]').addEventListener("click", (e) => {
+    if (!input.value.trim()) return;
+    e.preventDefault();
+    go();
+  });
+  dialog.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-action]");
+    if (!el) return;
+    const i = +el.dataset.index;
+    if (el.dataset.action === "plan-found") choose(found[i]);
+    if (el.dataset.action === "plan-saved") {
+      dialog.close();
+      startPlanFrom(planState.places[i]);
+    }
+    if (el.dataset.action === "plan-forget") {
+      const gone = planState.places[i];
+      planState.places = planState.places.filter((_, j) => j !== i);
+      store.set("planPlaces", planState.places);
+      el.closest("li").remove();
+      if (planState.from && planState.from.name === gone.name) startPlanFrom({ ...gone, name: null });
+      else render();
+    }
+    if (el.dataset.action === "plan-here") {
+      if (!navigator.geolocation) return say("This browser can't share a location. Type a place instead.");
+      el.disabled = true;
+      el.textContent = "Finding you…";
+      navigator.geolocation.getCurrentPosition(async (pos) => {
+        const { latitude: lat, longitude: lng } = pos.coords;
+        let name = null;
+        try {
+          name = nearestPlace(await loadPlaces(), lat, lng);
+        } catch {
+          // the label is a nicety
+        }
+        dialog.close();
+        startPlanFrom({ name: null, lat, lng, label: `Here · ${name ?? "your location"}`, town: false });
+      }, (err) => {
+        el.disabled = false;
+        el.innerHTML = `${icon("myLocation")} Where I am now`;
+        say(err.code === err.PERMISSION_DENIED
+          ? "Location is turned off for this site. Type a place instead, or allow location in your browser's settings."
+          : "Couldn't get your location. Type a place instead.");
+      }, { enableHighAccuracy: false, timeout: 20000, maximumAge: 10 * 60000 });
+    }
+  });
+  setTimeout(() => !isApple && input.focus(), 50);
+}
+
+function planSaveDialog() {
+  const from = planState.from;
+  if (!from || from.name) return;
+  const dialog = openDialog(`
+    <form method="dialog" class="sheet-body">
+      <div class="sheet-head"><h2>Save this place</h2><button class="icon-btn" value="close" aria-label="Close">${icon("close")}</button></div>
+      <p class="muted">${esc(from.label)}</p>
+      <div class="chips wrap">${["Home", "Work"].map((n) => `<button type="button" class="chip" data-name="${n}">${n}</button>`).join("")}</div>
+      <label class="field plain"><span class="sr-only">Name</span><input id="plan-name" type="text" maxlength="24" placeholder="Name" autocomplete="off"></label>
+      <div class="sheet-actions"><button class="btn tonal" value="cancel">Cancel</button><button class="btn" value="save">Save</button></div>
+    </form>`, "Save this place");
+  const input = dialog.querySelector("#plan-name");
+  dialog.addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-name]");
+    if (chip) input.value = chip.dataset.name;
+  });
+  const save = () => {
+    const name = input.value.trim().slice(0, 24);
+    if (!name) return input.focus();
+    const place = { ...from, name };
+    planState.places = [...planState.places.filter((p) => p.name.toLowerCase() !== name.toLowerCase()), place].slice(-8);
+    store.set("planPlaces", planState.places);
+    dialog.close();
+    startPlanFrom(place);
+  };
+  dialog.querySelector('button[value="save"]').addEventListener("click", (e) => {
+    e.preventDefault();
+    save();
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      save();
+    }
+  });
+}
+
+/** Taps on the plan's own controls. Returns true when [action] was one of them. */
+function planAction(action, value) {
+  const s = planState.settings;
+  switch (action) {
+    case "plan-from":
+      if (value === "") {
+        if (!state.area) return areaDialog(), true;
+        startPlanFrom(null);
+      } else startPlanFrom(planState.places[+value] ?? null);
+      return true;
+    case "plan-place": return planPlaceDialog(), true;
+    case "plan-save": return planSaveDialog(), true;
+    case "plan-day":
+      planState.date = addDays(today(), +value);
+      planState.showMisses = false;
+      return render(), true;
+    case "plan-return": return savePlanSettings({ countReturn: !s.countReturn }), true;
+    case "plan-fellowship": {
+      let list = value ? (s.fellowships.includes(value) ? s.fellowships.filter((f) => f !== value) : [...s.fellowships, value]) : [];
+      if (list.length === FELLOWSHIP_ORDER.length) list = [];
+      return savePlanSettings({ fellowships: list }), true;
+    }
+    case "plan-travel": return savePlanSettings({ travel: value === "walk" ? "walk" : "drive" }), true;
+    case "plan-max": return savePlanSettings({ maxTravelMinutes: +value }), true;
+    case "plan-early": return savePlanSettings({ earlyMinutes: +value }), true;
+    case "plan-online": return savePlanSettings({ online: !s.online }), true;
+    case "plan-misses":
+      planState.showMisses = !planState.showMisses;
+      planState.missesShown = 20;
+      return updateList(), true;
+    case "plan-more-misses":
+      planState.missesShown += 40;
+      return updateList(), true;
+    case "plan-more-online":
+      planState.onlineShown += 30;
+      return updateList(), true;
+    case "plan-share": return share("Meeting plan", planShareText()), true;
+    case "dismiss-plan-how":
+      store.set("planHowDismissed", true);
+      return updateList(), true;
+    case "dismiss-plan-intro":
+      store.set("planIntroDismissed", true);
+      return render(), true;
+  }
+  return false;
+}
+
+document.addEventListener("change", (e) => {
+  const id = e.target.id;
+  if (id === "plan-leave" || id === "plan-back") {
+    const minutes = parseInputTime(e.target.value);
+    if (minutes === null) return;
+    savePlanSettings(id === "plan-leave" ? { leaveAfter: minutes } : { backBy: minutes });
+  } else if (id === "plan-date" && isIsoDate(e.target.value)) {
+    planState.date = e.target.value >= today() ? e.target.value : null;
+    planState.showMisses = false;
+    render();
+  }
+});
+
+// On a computer, a click on "Pick a date" opens the calendar (phones open it on their own).
+document.addEventListener("click", (e) => {
+  const input = e.target.closest?.(".date-chip")?.querySelector("input");
+  if (!input || !matchMedia("(pointer: fine)").matches) return;
+  try {
+    input.showPicker();
+  } catch {
+    // older browsers: the field still takes a typed date
+  }
+});
+
+// The Programs and Trip boxes stay open or closed across updates.
+document.addEventListener("toggle", (e) => {
+  const which = e.target.dataset?.open;
+  if (which) planState.open[which] = e.target.open;
+}, true);
+
+/** The first time someone opens the Plan tab, the "New" marks go away. */
+function markPlanSeen() {
+  if (!store.get("planSeen", false)) store.set("planSeen", true);
+}
+const planIsNew = () => !store.get("planSeen", false);
+
 // ---- Pieces ----
 
 const sectionLabel = (text) => `<h2 class="section">${esc(text)}</h2>`;
@@ -525,7 +1066,7 @@ function badge(f) {
   return `<span class="badge f-${f.toLowerCase()}">${esc(fl(f).label)}</span>`;
 }
 
-function card(r, now, dimmed = false) {
+function card(r, now, dimmed = false, note = null) {
   const m = r.m;
   const [hm, ap] = clockParts(r.start, r.tz);
   const zone = differsFromViewer(r.start, r.tz) && m.attendance !== ONLINE ? `<span class="tz">${esc(zoneShort(r.start, r.tz))}</span>` : "";
@@ -543,6 +1084,7 @@ function card(r, now, dimmed = false) {
         <div class="badges">${badge(m.fellowship)}${online}</div>
         <h3>${esc(m.name)}</h3>
         ${where ? `<p class="where">${esc(where)}</p>` : ""}
+        ${note ? `<p class="plan-note${note.kind ? " " + note.kind : ""}">${esc(note.text)}</p>` : ""}
         ${isDesk() && m.attendance !== ONLINE && m.locationName && m.address ? `<p class="addr">${esc(m.address)}</p>` : ""}
         ${status ? `<p class="status${r.closed ? " closed" : ""}">${esc(status)}</p>` : ""}
         ${m.types.length ? `<p class="types">${esc(m.types.slice(0, isDesk() ? 8 : 4).join(" · "))}</p>` : ""}
@@ -576,7 +1118,7 @@ function footer() {
 // ---- Meeting detail ----
 
 function detailView(key) {
-  const m = state.byKey.get(key) ?? state.favorites[key];
+  const m = meetingByKey(key);
   const back = `<header class="top detail-top">
       <button class="icon-btn" data-action="back" aria-label="Back">${icon("back")}</button>
       ${m ? `<div class="top-actions"><button class="icon-btn" data-action="share-meeting" data-key="${esc(key)}" aria-label="Share this meeting">${icon("share")}</button>${favButton(m, Boolean(state.favorites[m.key]))}</div>` : ""}
@@ -751,7 +1293,7 @@ function aboutView() {
       </section>
       <section class="card-block">
         <h2>Privacy</h2>
-        <p>No account, no ads, no tracking. Your place, distance and saved meetings stay in this browser. NA meetings come from the same daily copy as every other list, so nothing about your place goes to NA. Town names you type are looked up in a list that comes with the meeting data; only a place it doesn't know is looked up on OpenStreetMap. On a computer, the map comes from OpenFreeMap (made from OpenStreetMap), which sees the map area your browser asks for, as any website would.</p>
+        <p>No account, no ads, no tracking. Your place, distance and saved meetings stay in this browser. NA meetings come from the same daily copy as every other list, so nothing about your place goes to NA. Town names you type are looked up in a list that comes with the meeting data; only a place it doesn't know, or a street address you type in Plan ahead, is looked up on OpenStreetMap. Plan ahead's places and times stay in this browser too. On a computer, the map comes from OpenFreeMap (made from OpenStreetMap), which sees the map area your browser asks for, as any website would.</p>
         <p>${ext(PRIVACY_URL, "Read the full privacy policy", "link")}</p>
       </section>
       <section class="card-block">
@@ -1042,6 +1584,8 @@ function shareMenu() {
     options.push(["share-online", "Share this list"]);
   } else if (view === "saved") {
     options.push(["share-saved", "Share my saved meetings"]);
+  } else if (view === "plan" && planPlace()) {
+    options.push(["plan-share", "Share this plan"]);
   }
   // The list goes out as a text; Many Paths itself goes out as the flyer and the picture.
   const dialog = openDialog(`<form method="dialog" class="sheet-body">
@@ -1073,6 +1617,7 @@ function shareExtras() {
 }
 
 function doShareAction(action) {
+  if (action === "plan-share") return share("Meeting plan", planShareText());
   const t = today();
   const now = Date.now();
   if (action === "share-day") {
@@ -1123,6 +1668,7 @@ document.addEventListener("click", (e) => {
   if (!el || el.closest("dialog") && !["locate", "radius"].includes(el.dataset.action)) return;
   const action = el.dataset.action;
   const value = el.dataset.value;
+  if (planAction(action, value)) return;
   switch (action) {
     case "open":
       openedDetailFromApp = true;
@@ -1168,12 +1714,12 @@ document.addEventListener("click", (e) => {
     case "share-picture": return sharePicture();
     case "copy-post": return copyPost();
     case "add-calendar": {
-      const m = state.byKey.get(el.dataset.key) ?? state.favorites[el.dataset.key];
+      const m = meetingByKey(el.dataset.key);
       if (m) downloadCalendar(m);
       return;
     }
     case "share-meeting": {
-      const m = state.byKey.get(el.dataset.key) ?? state.favorites[el.dataset.key];
+      const m = meetingByKey(el.dataset.key);
       if (!m) return;
       const tz = m.attendance === ONLINE ? viewerZone() : zoneOf(m);
       return share(m.name, meetingShareText(row(m, nextOccurrence(m, Date.now()), tz, null)));
@@ -1215,7 +1761,7 @@ document.addEventListener("click", (e) => {
       return;
     case "fav": {
       const key = el.dataset.key;
-      const m = state.byKey.get(key) ?? state.favorites[key];
+      const m = meetingByKey(key);
       if (!m) return;
       const favorites = { ...state.favorites };
       if (favorites[key]) delete favorites[key];
@@ -1248,7 +1794,7 @@ document.addEventListener("input", (e) => {
 
 // Keep "In 14 min" honest, and pick up the next day's lists after a night away.
 setInterval(() => {
-  if (!document.hidden && !document.querySelector("dialog[open]")) updateList();
+  if (!document.hidden && !document.querySelector("dialog[open]") && !document.activeElement?.closest?.(".plan-form")) updateList();
 }, 60000);
 
 document.addEventListener("visibilitychange", () => {
@@ -1321,10 +1867,10 @@ function renderDesk(r) {
     q.setSelectionRange(q.value.length, q.value.length);
   }
   const top = deskLayout() === "top";
-  document.getElementById("dbar").innerHTML = top ? deskBar(view) : "";
-  document.getElementById("dfilters").innerHTML = top ? "" : deskFilters(view);
+  document.getElementById("dbar").innerHTML = top && view !== "plan" ? deskBar(view) : "";
+  document.getElementById("dfilters").innerHTML = top || view === "plan" ? "" : deskFilters(view);
   updateDesk();
-  document.title = { near: "Many Paths: recovery meetings near you and online", online: "Online meetings · Many Paths", saved: "Saved meetings · Many Paths" }[view];
+  document.title = { near: "Many Paths: recovery meetings near you and online", online: "Online meetings · Many Paths", plan: "Plan ahead · Many Paths", saved: "Saved meetings · Many Paths" }[view];
 }
 
 function updateDesk() {
@@ -1340,7 +1886,7 @@ function updateDesk() {
 function selectDesk(key) {
   const detail = document.getElementById("ddetail");
   if (!detail) return;
-  const m = key ? state.byKey.get(key) ?? state.favorites[key] : null;
+  const m = key ? meetingByKey(key) : null;
   detail.innerHTML = m ? deskDetail(m)
     : key ? `<section class="dempty">${state.loaded ? "<h2>This meeting isn't in the lists right now</h2><p>It may have moved or ended.</p>" : "<p>Loading…</p>"}</section>` : "";
   detail.scrollTop = 0;
@@ -1354,13 +1900,13 @@ function selectDesk(key) {
 }
 
 function deskTop(view) {
-  const tab = (id, href, name, label) =>
-    `<a href="${href}" class="dtab${view === id ? " on" : ""}"${view === id ? ' aria-current="page"' : ""}>${icon(name)}<span>${label}</span></a>`;
+  const tab = (id, href, name, label, isNew = false) =>
+    `<a href="${href}" class="dtab${view === id ? " on" : ""}"${view === id ? ' aria-current="page"' : ""}>${icon(name)}<span>${label}</span>${isNew ? `<span class="new-dot">New</span>` : ""}</a>`;
   const top = deskLayout() === "top";
   return `
     <a class="dbrand" href="#/" aria-label="Many Paths, meetings near you">${LOGO}<span>Many Paths</span></a>
-    <nav class="dtabs" aria-label="Sections">${tab("near", "#/", "place", "Near me")}${tab("online", "#/online", "videocam", "Online")}${tab("saved", "#/saved", "heart", "Saved")}</nav>
-    <label class="dsearch">${icon("search")}<input id="q" type="search" placeholder="Search names, places and types across the week" value="${esc(state.query)}" autocomplete="off" aria-label="Search meetings"></label>
+    <nav class="dtabs" aria-label="Sections">${tab("near", "#/", "place", "Near me")}${tab("online", "#/online", "videocam", "Online")}${tab("plan", "#/plan", "dateRange", "Plan ahead", planIsNew())}${tab("saved", "#/saved", "heart", "Saved")}</nav>
+    ${view === "plan" ? `<span class="dsearch-gap"></span>` : `<label class="dsearch">${icon("search")}<input id="q" type="search" placeholder="Search names, places and types across the week" value="${esc(state.query)}" autocomplete="off" aria-label="Search meetings"></label>`}
     <div class="dtop-actions">
       <button class="icon-btn" data-action="desk-layout" aria-label="${top ? "Show filters in a column" : "Show filters above the list"}" title="${top ? "Filters in a column" : "Filters above the list"}">${icon(top ? "viewSidebar" : "viewAgenda")}</button>
       <a class="btn tonal" href="#/get" aria-label="Get the phone app" title="Get the free phone app: App Store and Google Play links. Nothing downloads to this computer.">${icon("download")}<span>Get the app</span></a>
@@ -1561,9 +2107,14 @@ function deskMap(selected) {
   } else if (view === "saved" && state.area) {
     rows = savedRows(state, Date.now()).filter((r) => r.m.attendance !== ONLINE);
   }
-  const open = selected ? state.byKey.get(selected) ?? state.favorites[selected] : null;
+  const place = view === "plan" ? planPlace() : null;
+  if (place) {
+    const r = planResult(place, planDate());
+    rows = [...r.fits, ...r.close].map((p) => p.r);
+  }
+  const open = selected ? meetingByKey(selected) : null;
   if (open && open.attendance !== ONLINE && !rows.some((r) => r.m.key === open.key)) rows.push(row(open, nextOccurrence(open, Date.now()), zoneOf(open), null));
-  const hasMap = Boolean(state.area) && (view === "near" || rows.length > 0);
+  const hasMap = view === "plan" ? Boolean(place) : Boolean(state.area) && (view === "near" || rows.length > 0);
   desk.dataset.map = String(hasMap);
   if (!hasMap) return;
   const seen = new Set();
@@ -1577,8 +2128,8 @@ function deskMap(selected) {
     place: r.m.locationName ?? r.m.address ?? r.m.name,
   }));
   drawMap(el, {
-    center: state.area,
-    radiusMiles: state.radius,
+    center: place ?? state.area,
+    radiusMiles: place ? reachMiles(planState.settings) : state.radius,
     points,
     selected,
     searchHere: view === "near" ? async (lat, lng) => {
