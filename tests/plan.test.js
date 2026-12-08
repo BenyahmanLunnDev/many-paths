@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 import {
   DEFAULT_SETTINGS, busiestHours, cleanSettings, inRushHour, isRushHour, mainCovers, plan, planSummary, reachable,
-  span, travelMinutes,
+  shareStart, span, travelMinutes,
 } from "../js/plan.js";
 import { covers } from "../js/rows.js";
 import { localParts, zonedTime } from "../js/time.js";
@@ -165,6 +165,13 @@ test("Near me lists cover a nearby place inside the same lists", () => {
   assert.equal(mainCovers(eugene, springfield, [lane], covers), true);
   assert.equal(mainCovers(eugene, portland, [lane], covers), false);
   assert.equal(mainCovers(null, springfield, [lane], covers), false);
+});
+
+test("a shared plan names a town, never the starting address", () => {
+  assert.equal(shareStart({ label: "Eugene, OR", town: true }, null), "Starting in Eugene, OR");
+  const home = { name: "Home", label: "100 W 10th Ave, Eugene", town: false };
+  assert.equal(shareStart(home, "Eugene, OR"), "Starting near Eugene, OR");
+  assert.equal(shareStart({ label: "Spot near Eugene, OR", town: false }, null), null);
 });
 
 test("saved settings are checked", () => {

@@ -247,6 +247,16 @@ export function missNote(p, s, clock) {
 }
 
 /**
+ * How a shared plan says where it starts: a town as it is; anything else (a street address, a
+ * saved Home, a spot on the map, the phone's location) only by its nearest town, so a shared plan
+ * never gives away an address. Null when there's no town to name.
+ */
+export function shareStart(place, nearestTown) {
+  if (place.town) return `Starting in ${place.label}`;
+  return nearestTown ? `Starting near ${nearestTown}` : null;
+}
+
+/**
  * One line under the count: how many in-person meetings are in reach that day and how many fit,
  * and when few do, when most of them start, so a thin plan doesn't read as a thin list.
  */

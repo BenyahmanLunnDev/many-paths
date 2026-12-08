@@ -281,6 +281,32 @@ export async function drawMap(el, { center, radiusMiles, points, selected, pick,
   }
 }
 
+/**
+ * A map for choosing a spot, on any screen: the spot is wherever the fixed pin in the middle
+ * points, and it stays in the browser. Returns a handle with the spot and a way to close the map.
+ */
+export async function spotMap(el, center, zoom) {
+  const maplibre = await loadLib();
+  const m = new maplibre.Map({
+    container: el,
+    style: STYLE[wantedTheme()],
+    center: [center.lng, center.lat],
+    zoom,
+    attributionControl: { compact: true },
+    dragRotate: false,
+    pitchWithRotate: false,
+  });
+  m.touchZoomRotate.disableRotation();
+  m.addControl(new maplibre.NavigationControl({ showCompass: false }), "top-right");
+  return {
+    spot: () => {
+      const c = m.getCenter();
+      return { lat: c.lat, lng: c.lng };
+    },
+    close: () => m.remove(),
+  };
+}
+
 function showSearchHere(show) {
   if (searchButton) searchButton.hidden = !show || !onSearchHere;
 }

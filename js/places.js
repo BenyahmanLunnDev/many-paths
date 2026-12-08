@@ -56,6 +56,41 @@ function splitState(q) {
   return [q, null];
 }
 
+/**
+ * The town in a street address someone typed ("1420 Oak St, Eugene, OR 97401", "1420 oak st
+ * eugene"): from its ZIP code if it has one, else from the words after the street. Only the town
+ * list is used; the street itself is never looked up anywhere.
+ */
+export function townsInAddress(index, text) {
+  if (!index) return [];
+  // The last five-digit number, unless it's the house number at the start.
+  const zips = [...text.matchAll(/\b(\d{5})(?:-\d{4})?\b/g)].filter((m) => m.index > 0);
+  if (zips.length) {
+    const hits = searchPlaces(index, zips.at(-1)[1]);
+    if (hits.length) return hits;
+  }
+  const rest = text.replace(/\b\d{5}(?:-\d{4})?\b/g, " ");
+  const parts = rest.split(",").map((s) => s.trim()).filter(Boolean);
+  for (let i = 1; i < parts.length; i++) {
+    const hits = wholeTowns(index, parts.slice(i).join(", "));
+    if (hits.length) return hits;
+  }
+  const words = fold(rest.replace(/,/g, " ")).split(" ").filter(Boolean);
+  for (let n = Math.min(4, words.length - 1); n >= 1; n--) {
+    const hits = wholeTowns(index, words.slice(-n).join(" "));
+    if (hits.length) return hits;
+  }
+  return [];
+}
+
+/** Towns whose whole name is [q] ("eugene", "eugene or", "eugene, oregon"), busiest first. */
+function wholeTowns(index, q) {
+  const [town, state] = splitState(fold(q));
+  const code = state ? STATES[state] ?? state.toUpperCase() : null;
+  return rankPlaces(index, town, code).filter(([rank]) => rank === 0).slice(0, 3)
+    .map(([, p]) => ({ label: `${p[0]}, ${p[1]}`, lat: p[2], lng: p[3] }));
+}
+
 /** [rank, place] pairs: 0 exact name, 1 starts with, 2 a later word starts with; busiest first. */
 function rankPlaces(index, town, stateCode) {
   const scored = [];

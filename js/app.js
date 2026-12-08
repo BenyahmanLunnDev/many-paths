@@ -1,7 +1,7 @@
 // Many Paths on the web: the screens. Logic lives in the other modules; this file reads
 // state, writes HTML (every piece of feed text goes through esc()), and handles taps.
 
-import { DATA, loadCatalog, loadHelplines, loadMeetings, loadPlaces, searchAddress, searchOpenStreetMap } from "./data.js";
+import { DATA, loadCatalog, loadHelplines, loadMeetings, loadPlaces, searchOpenStreetMap } from "./data.js";
 import { ATTENDANCE_LABEL, FELLOWSHIPS, FELLOWSHIP_ORDER, HYBRID, IN_PERSON, ONLINE, isJoinable, placeLine } from "./model.js";
 import { describe } from "./labels.js";
 import {
@@ -9,8 +9,8 @@ import {
   onlineFellowships, onlineRows, row, savedRows,
 } from "./rows.js";
 import { icsFileName, meetingIcs } from "./calendar.js";
-import { drawMap, forgetMap, resizeMap } from "./map.js";
-import { linesNear, nearestPlace, searchPlaces } from "./places.js";
+import { drawMap, forgetMap, resizeMap, spotMap } from "./map.js";
+import { linesNear, nearestPlace, searchPlaces, townsInAddress } from "./places.js";
 import { directionsUrl, listShareText, meetingShareText, weekShareText } from "./share.js";
 import {
   DAY_MS, addDays, clock, clockParts, copiedDate, dateIn, dayChipLabel, dayList, dayTitle, differsFromViewer, holidayOn, isIsoDate,
@@ -19,7 +19,7 @@ import {
 import { formatPhone } from "./text.js";
 import {
   CLOSE_CALL, EARLY_CHOICES, TRAVEL_LIMITS, cleanSettings, clockText, fitNote, inputTime, mainCovers, missNote,
-  parseInputTime, plan as makePlan, planSummary, travelMinutes, tripSummary,
+  parseInputTime, plan as makePlan, planSummary, shareStart, travelMinutes, tripSummary,
 } from "./plan.js";
 import { icon } from "./icons.js";
 
@@ -569,6 +569,7 @@ function startPlanFrom(place) {
 }
 
 let awayToken = 0;
+let townIndex = null;
 
 /**
  * Gets meetings ready for [place]: the Near me lists if they cover it, otherwise the lists
@@ -576,6 +577,8 @@ let awayToken = 0;
  */
 function preparePlan(place) {
   if (!place || !state.sources.length) return;
+  // The town list, so a shared plan can name the town a start is near instead of its address.
+  if (!townIndex) loadPlaces().then((index) => { townIndex = index; }, () => {});
   if (mainCovers(state.area, place, state.sources, covers)) {
     if (planState.away) {
       awayToken++;
@@ -793,8 +796,10 @@ function planShareText() {
   const t = today();
   const date = planDate();
   const r = planResult(place, date);
-  const lines = [`Meetings for ${dayTitle(date, t)}`,
-    `From ${place.label}: leave at ${clockText(s.leaveAfter)} or later, ${s.countReturn ? "back" : "done"} by ${clockText(s.backBy)}`, ""];
+  // Never the starting address or spot: a town, or the town it's near.
+  const start = shareStart(place, place.town ? null : nearestPlace(townIndex, place.lat, place.lng));
+  const when = `leave at ${clockText(s.leaveAfter)} or later, ${s.countReturn ? "back" : "done"} by ${clockText(s.backBy)}`;
+  const lines = [`Meetings for ${dayTitle(date, t)}`, start ? `${start}: ${when}` : cap(when), ""];
   for (const p of r.fits.slice(0, 30)) {
     const m = p.r.m;
     lines.push(`${clock(p.r.start, p.r.tz)}  ${fl(m.fellowship).label}: ${m.name}`);
@@ -813,12 +818,13 @@ function planPlaceDialog() {
       <button type="button" class="btn wide" data-action="plan-here">${icon("myLocation")} Where I am now</button>
       <p class="error" id="plan-place-error" role="alert" hidden></p>
       <label class="field">
-        <span class="sr-only">Address, city or ZIP</span>
+        <span class="sr-only">Town, ZIP or address</span>
         ${icon("search")}
-        <input id="plan-q" type="search" placeholder="Address, city or ZIP" autocomplete="off" enterkeyhint="search">
+        <input id="plan-q" type="search" placeholder="Town, ZIP or address" autocomplete="off" enterkeyhint="search">
       </label>
       <ul class="suggestions" id="plan-found" role="listbox" aria-label="Places"></ul>
-      <p class="muted small">A town starts from its middle. A street address is looked up on OpenStreetMap; saved places stay in this browser.</p>
+      <button type="button" class="btn tonal wide" data-action="plan-pick">${icon("place")} Pick the spot on a map</button>
+      <p class="muted small">A town or ZIP code starts from its middle; for an exact spot, pick it on a map. Nothing you type is sent anywhere, and saved places stay in this browser.</p>
       ${planState.places.length ? `<h3>Saved places</h3><ul class="suggestions">${planState.places.map((p, i) =>
         `<li class="saved-place"><button type="button" class="suggestion" data-action="plan-saved" data-index="${i}">${icon("place")} ${esc(p.name)} · ${esc(p.label)}</button>
           <button type="button" class="icon-btn" data-action="plan-forget" data-index="${i}" aria-label="Forget ${esc(p.name)}">${icon("close")}</button></li>`).join("")}</ul>` : ""}
@@ -833,48 +839,58 @@ function planPlaceDialog() {
     error.textContent = text;
     error.hidden = !text;
   };
-  const show = (places, emptyText = "") => {
+  // [note] goes under the places: a hint, or why nothing matched. Places with [pick] open the
+  // map there, for a street address's exact spot.
+  const show = (places, note = "") => {
     found = places;
-    results.innerHTML = places.map((p, i) => `<li><button type="button" class="suggestion" data-action="plan-found" data-index="${i}">${icon("place")} ${esc(p.label)}</button></li>`).join("") ||
-      (emptyText ? `<li class="muted small">${emptyText}</li>` : "");
+    results.innerHTML = places.map((p, i) => `<li><button type="button" class="suggestion" data-action="plan-found" data-index="${i}">${icon("place")} <span>${esc(p.label)}${p.pick ? ` <span class="muted">· find the spot on a map</span>` : ""}</span></button></li>`).join("") +
+      (note ? `<li class="muted small">${note}</li>` : "");
   };
   const choose = (p) => {
     if (!p) return;
     dialog.close();
-    startPlanFrom({ name: null, lat: p.lat, lng: p.lng, label: p.label, town: p.town !== false });
+    if (p.pick) return planPickDialog(p, 14);
+    startPlanFrom({ name: null, lat: p.lat, lng: p.lng, label: p.label, town: true });
   };
-  // Town names come from the town list; anything with a number is an address for OpenStreetMap.
+  // Everything is found in the town list on this device. A street address isn't looked up
+  // anywhere: its town is offered, and the exact spot is picked on a map.
+  const lookup = async (q) => {
+    if (/^\d{1,4}$/.test(q)) return { places: [], note: "Keep typing: a ZIP code has 5 numbers." };
+    const index = await loadPlaces();
+    if (/\d/.test(q) && !/^\d{5}(-\d{4})?$/.test(q)) {
+      const towns = townsInAddress(index, q).map((p) => ({ ...p, pick: true }));
+      return {
+        places: towns,
+        note: towns.length ? "Street addresses aren't looked up, so yours stays private. Choose the town, then move the map to the spot."
+          : "Street addresses aren't looked up, so yours stays private. Add the town or ZIP code, or pick the spot on a map.",
+      };
+    }
+    const towns = searchPlaces(index, q);
+    return { places: towns, note: towns.length || q.length < 3 ? "" : "No town with meetings matches. Try a nearby town or a ZIP code, or pick the spot on a map." };
+  };
   const go = async () => {
     const q = input.value.trim();
     if (!q) return dialog.close();
     clearTimeout(timer);
     say("");
-    if (!/\d/.test(q) || /^\d{5}$/.test(q)) {
-      try {
-        const hits = searchPlaces(await loadPlaces(), q);
-        if (hits[0]) return choose({ ...hits[0], town: true });
-      } catch {
-        // falls through to the address search
-      }
-    }
-    results.innerHTML = `<li class="muted small">Looking it up on OpenStreetMap…</li>`;
     try {
-      const hits = await searchAddress(q);
-      if (hits.length === 1) return choose(hits[0]);
-      show(hits, "Couldn't find that place. Try a street address with the town, or a ZIP code.");
+      const { places, note } = await lookup(q);
+      if (places[0] && !/^\d{1,4}$/.test(q)) return choose(places[0]);
+      show(places, note);
     } catch {
-      show([], "Couldn't reach OpenStreetMap. Check your connection, or type a town instead.");
+      show([], "Couldn't load the town list. Check your connection.");
     }
   };
   input.addEventListener("input", () => {
     clearTimeout(timer);
     const q = input.value.trim();
-    if (!q || /\d/.test(q) && !/^\d{1,5}$/.test(q)) return show([]);
+    if (!q) return show([]);
     timer = setTimeout(async () => {
       try {
-        show(searchPlaces(await loadPlaces(), q).map((p) => ({ ...p, town: true })));
+        const { places, note } = await lookup(q);
+        if (input.value.trim() === q) show(places, note);
       } catch {
-        show([]);
+        show([], "Couldn't load the town list. Check your connection.");
       }
     }, 120);
   });
@@ -894,6 +910,12 @@ function planPlaceDialog() {
     if (!el) return;
     const i = +el.dataset.index;
     if (el.dataset.action === "plan-found") choose(found[i]);
+    if (el.dataset.action === "plan-pick") {
+      // Start the map where it's most likely to be: a town just typed, else the plan's place.
+      const here = found[0] ?? planPlace();
+      dialog.close();
+      planPickDialog(here ?? { lat: 39.5, lng: -98.35 }, found[0] ? 14 : here ? (here.town || here.nearMe ? 13 : 15) : 3.5);
+    }
     if (el.dataset.action === "plan-saved") {
       dialog.close();
       startPlanFrom(planState.places[i]);
@@ -930,6 +952,44 @@ function planPlaceDialog() {
     }
   });
   setTimeout(() => !isApple && input.focus(), 50);
+}
+
+/**
+ * Picking where a plan starts on a map, on any screen: the spot under the pin in the middle. It
+ * stays in this browser, and is named only by the town it's near.
+ */
+function planPickDialog(center, zoom) {
+  const dialog = openDialog(`
+    <form method="dialog" class="sheet-body">
+      <div class="sheet-head"><h2>Pick the starting spot</h2><button class="icon-btn" value="close" aria-label="Close">${icon("close")}</button></div>
+      <p class="muted small">Move the map until the pin is on the spot, zooming in to see the streets. The spot stays in this browser.</p>
+      <div class="pick-wrap"><div class="pick-map" id="pick-map"></div><span class="pick-pin" aria-hidden="true">${icon("place")}</span></div>
+      <div class="sheet-actions"><button class="btn" value="use">Start here</button></div>
+    </form>`, "Pick the starting spot");
+  const el = dialog.querySelector("#pick-map");
+  let handle = null;
+  spotMap(el, center, zoom)
+    .then((h) => {
+      if (dialog.open) handle = h;
+      else h.close();
+    })
+    .catch(() => {
+      el.innerHTML = `<p class="map-off">The map couldn't load. Check your connection, or type a town or ZIP code instead.</p>`;
+    });
+  dialog.addEventListener("close", () => handle?.close());
+  dialog.querySelector('button[value="use"]').addEventListener("click", async (e) => {
+    e.preventDefault();
+    if (!handle) return;
+    const spot = handle.spot();
+    let near = null;
+    try {
+      near = nearestPlace(await loadPlaces(), spot.lat, spot.lng);
+    } catch {
+      // the label is a nicety
+    }
+    dialog.close();
+    startPlanFrom({ name: null, lat: spot.lat, lng: spot.lng, label: near ? `Spot near ${near}` : "Spot on the map", town: false });
+  });
 }
 
 function planSaveDialog() {
@@ -1473,8 +1533,13 @@ function areaDialog() {
     timer = setTimeout(async () => {
       try {
         const index = await loadPlaces();
+        // A street address is never sent to the map search: its town is offered instead.
+        if (/\d/.test(q) && !/^\d{1,5}(-\d{4})?$/.test(q)) {
+          const towns = townsInAddress(index, q);
+          return show(towns, towns.length ? "" : "Type a town or ZIP code. Street addresses aren't looked up, to keep them private.");
+        }
         const hits = searchPlaces(index, q);
-        show(hits, q.length >= 3 ? `No town with meetings matches. <button type="button" class="text-btn" data-action="osm-search">Look it up on the map</button>` : "");
+        show(hits, q.length >= 3 && !/\d/.test(q) ? `No town with meetings matches. <button type="button" class="text-btn" data-action="osm-search">Look it up on the map</button>` : "");
       } catch {
         show([], "Couldn't load the town list. Check your connection.");
       }

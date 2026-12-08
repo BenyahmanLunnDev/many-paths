@@ -8,7 +8,7 @@ import { fromBmlt, fromMeetingGuide } from "../js/labels.js";
 import { bmltNearbyUrl, parseBmlt, parseTsml } from "../js/parse.js";
 import { dateIn, nextOccurrence, occurrenceOn, timeRange, zonedTime } from "../js/time.js";
 import { dedupe, matches, nearbyRows, onlineRows, resolveTimeZones, squaresNear } from "../js/rows.js";
-import { linesNear, nearestPlace, parseHelplines, searchPlaces } from "../js/places.js";
+import { linesNear, nearestPlace, parseHelplines, searchPlaces, townsInAddress } from "../js/places.js";
 import { listShareText, weekShareText } from "../js/share.js";
 import { placeLine } from "../js/model.js";
 
@@ -237,6 +237,14 @@ test("places and phone lines", () => {
   assert.deepEqual(searchPlaces(index, "97401"), [{ label: "Eugene, OR 97401", lat: 44.046, lng: -123.088 }]);
   assert.equal(nearestPlace(index, 44.06, -123.1), "Eugene, OR");
   assert.equal(nearestPlace(index, 0, 0), null);
+  // A street address gives only its town, from the ZIP code or the words after the street.
+  const town = (text) => townsInAddress(index, text).map((p) => p.label);
+  assert.deepEqual(town("100 W 10th Ave, Eugene, OR 97401"), ["Eugene, OR 97401"]);
+  assert.deepEqual(town("100 W 10th Ave, Eugene, OR"), ["Eugene, OR"]);
+  assert.deepEqual(town("100 w 10th ave springfield oregon"), ["Springfield, OR"]);
+  assert.deepEqual(town("100 W 10th Ave, Springfield"), ["Springfield, IL", "Springfield, OR"]);
+  assert.deepEqual(town("97401 Main St"), []);
+  assert.deepEqual(town("100 W 10th Ave"), []);
   const lines = parseHelplines([
     { name: "Lane NA", fellowship: "NA", lat: 44.05, lng: -123.09, radiusMiles: 50, phones: [{ label: "Helpline", number: "(541) 729-0080" }] },
     { name: "EVI", fellowship: "AA", lat: 44.04, lng: -123.02, phones: [{ number: "(541) 342-4113" }] },
