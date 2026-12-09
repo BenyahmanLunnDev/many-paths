@@ -14,7 +14,8 @@ import { linesNear, nearestPlace, searchPlaces, townsInAddress } from "./places.
 import { directionsUrl, listShareText, meetingShareText, weekShareText } from "./share.js";
 import {
   DAY_MS, addDays, clock, clockParts, copiedDate, dateIn, dayChipLabel, dayList, dayTitle, differsFromViewer, holidayOn, isIsoDate,
-  nextOccurrence, relativeDay, shortDate, statusText, timeRange, upcomingSkips, viewerZone, weekly, zoneOf, zoneShort,
+  longDate, nextOccurrence, relativeDay, reportedLine, shortDate, statusText, timeRange, upcomingSkips, viewerZone, weekly,
+  zoneOf, zoneShort,
 } from "./time.js";
 import { formatPhone } from "./text.js";
 import {
@@ -1145,6 +1146,7 @@ function card(r, now, dimmed = false, note = null) {
         <h3>${esc(m.name)}</h3>
         ${where ? `<p class="where">${esc(where)}</p>` : ""}
         ${note ? `<p class="plan-note${note.kind ? " " + note.kind : ""}">${esc(note.text)}</p>` : ""}
+        ${m.report ? `<p class="reported">${icon("flag", "icon tiny")}${esc(reportedLine(m.report))}</p>` : ""}
         ${isDesk() && m.attendance !== ONLINE && m.locationName && m.address ? `<p class="addr">${esc(m.address)}</p>` : ""}
         ${status ? `<p class="status${r.closed ? " closed" : ""}">${esc(status)}</p>` : ""}
         ${m.types.length ? `<p class="types">${esc(m.types.slice(0, isDesk() ? 8 : 4).join(" · "))}</p>` : ""}
@@ -1244,9 +1246,10 @@ function detailView(key) {
     ${m.feedbackUrl
       ? `<p>${ext(m.feedbackUrl, `${icon("flag", "icon tiny")} Report a problem to ${esc(source?.name ?? "the list's owner")}`, "link")}</p>
     <p class="muted small">${ext(problemMail(m, r), "Or tell Many Paths", "link")}</p>`
-      : `<p>${ext(problemMail(m, r), `${icon("flag", "icon tiny")} Report a problem with this listing`, "link")}</p>`}`));
+      : `<p>${ext(problemMail(m, r), `${icon("flag", "icon tiny")} Report a problem with this listing`, "link")}</p>`}
+    <p class="muted small">Went and found it not meeting? Tell Many Paths, and a dated note goes on it so others check first.</p>`));
 
-  return back + `<main class="detail">${detailHead(m)}${sections.join("")}</main>`;
+  return back + `<main class="detail">${detailHead(m)}${reportNotice(m, source)}${sections.join("")}</main>`;
 }
 
 const detailHead = (m) => `
@@ -1269,6 +1272,20 @@ function groupLine(m, now) {
 }
 
 /** An email to hello@ with the meeting filled in, for a closed door, a move or a new time. */
+/** Someone went and found it not meeting, and the listing hasn't changed since (see the data's reports.py). */
+function reportNotice(m, source) {
+  if (!m.report) return "";
+  const owner = source?.name ? `${source.name}'s listing` : "The listing";
+  return `<section class="notice warn report-notice" role="note">
+    <div>
+      <h3>${icon("flag", "icon tiny")} Reported not meeting</h3>
+      <p>Someone who went on ${esc(longDate(m.report.date))} found it wasn't meeting.${m.report.note ? " " + esc(m.report.note) : ""}
+        ${esc(owner)} hasn't changed since, so check with them before you go.</p>
+      <p class="small">This note comes off when the listing changes, or after four weeks.</p>
+    </div>
+  </section>`;
+}
+
 function problemMail(m, r) {
   const tz = m.attendance === ONLINE ? viewerZone() : zoneOf(m);
   const where = m.attendance === ONLINE ? "Online" : [m.locationName, m.address].filter(Boolean).join(", ");
@@ -2142,7 +2159,7 @@ function weekGrid() {
       <h3><span>${esc(dayChipLabel(d, t))}</span><small>${count(rows.filter((r) => !r.closed).length)}</small></h3>
       ${holiday ? `<p class="wholiday" title="Some places close on holidays">${esc(cap(holiday))}</p>` : ""}
       ${rows.map((r) => `<a class="witem${r.closed ? " closed" : ""}" href="#/m/${encodeURIComponent(r.m.key)}" data-action="open" data-key="${esc(r.m.key)}">
-        <span class="wtime">${esc(clock(r.start, r.tz))}</span><span class="wdot" style="background:${pinColor(r.m.fellowship)}"></span><span class="wname">${esc(r.m.name)}${r.closed ? " (not meeting)" : ""}</span></a>`).join("") || `<p class="muted small">No meetings</p>`}
+        <span class="wtime">${esc(clock(r.start, r.tz))}</span><span class="wdot" style="background:${pinColor(r.m.fellowship)}"></span><span class="wname">${esc(r.m.name)}${r.closed ? " (not meeting)" : ""}${r.m.report && !r.closed ? `<span class="wrep"> · reported not meeting</span>` : ""}</span></a>`).join("") || `<p class="muted small">No meetings</p>`}
     </section>`;
   }).join("")}</div>`;
 }

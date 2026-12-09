@@ -1,7 +1,7 @@
 // Plain-text lists to send by text message (the Android app's Actions.kt).
 
 import { FELLOWSHIPS, HYBRID, ONLINE, placeLine } from "./model.js";
-import { clock, dayAbbrev, differsFromViewer, longDate, shortDate, timeRange, weekly, zoneShort } from "./time.js";
+import { clock, dayAbbrev, differsFromViewer, longDate, reportedLine, shortDate, timeRange, weekly, zoneShort } from "./time.js";
 
 const isApple = () => /iPhone|iPad|iPod|Macintosh/.test(globalThis.navigator?.userAgent ?? "") &&
   (globalThis.navigator?.maxTouchPoints ?? 0) > 0;
@@ -20,6 +20,7 @@ export function meetingShareText(r) {
   const m = r.m;
   const zone = m.attendance === ONLINE || differsFromViewer(r.start, r.tz) ? " " + zoneShort(r.start, r.tz) : "";
   const lines = [`${label(m)}: ${m.name}`, `${weekly(m)}, ${timeRange(r.start, r.end, r.tz)}${zone}`];
+  if (m.report) lines.push(`${reportedLine(m.report)}. Check before you go.`);
   if (m.attendance !== ONLINE) {
     if (m.locationName) lines.push(m.locationName);
     if (m.address) lines.push(m.address);

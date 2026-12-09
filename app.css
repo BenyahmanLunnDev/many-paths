@@ -404,6 +404,10 @@ button { font: inherit; color: inherit; }
 .plan-note { color: var(--brand); font-size: 14px; font-weight: 600; }
 .plan-note.warn { color: var(--error); }
 .plan-note.muted { color: var(--muted); font-weight: 500; }
+.reported { display: flex; align-items: center; gap: 4px; color: var(--error); font-size: 14px; font-weight: 600; }
+.wrep { color: var(--error); font-weight: 600; }
+.report-notice { margin-bottom: 12px; }
+.report-notice h3 { display: flex; align-items: center; gap: 6px; }
 .plan-how ol { display: grid; gap: 2px; margin: 4px 0 0; padding-left: 20px; font-size: 14px; }
 .plan-foot { margin-top: 6px; }
 .saved-place { display: flex; align-items: center; }
@@ -786,6 +790,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
 }
 @container (min-width: 720px) {
   .dlist .what > .plan-note { grid-column: 1 / -1; grid-row: 4; }
+  .dlist .what > .reported { grid-column: 1 / -1; grid-row: 5; }
 }
 /* A wide list column fits the plan in two columns; a narrow one (a big map) keeps it in one. */
 @container (min-width: 820px) {

@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { decodeEntities, formatPhone, parseClock, tidyName, withoutScheduleTail } from "../js/text.js";
 import { bmltLanguageName, fromTsmlCodes, looksNonEnglish } from "../js/language.js";
 import { fromBmlt, fromMeetingGuide } from "../js/labels.js";
-import { bmltNearbyUrl, parseBmlt, parseTsml } from "../js/parse.js";
-import { dateIn, nextOccurrence, occurrenceOn, timeRange, zonedTime } from "../js/time.js";
+import { bmltNearbyUrl, parseBmlt, parseReport, parseTsml } from "../js/parse.js";
+import { dateIn, nextOccurrence, occurrenceOn, reportedLine, timeRange, zonedTime } from "../js/time.js";
 import { dedupe, matches, nearbyRows, onlineRows, resolveTimeZones, squaresNear } from "../js/rows.js";
 import { linesNear, nearestPlace, parseHelplines, searchPlaces, townsInAddress } from "../js/places.js";
 import { listShareText, weekShareText } from "../js/share.js";
@@ -128,6 +128,19 @@ test("TSML parsing", () => {
   assert.equal(zoom.address, null);
   assert.deepEqual(holidays.skip, ["2026-11-11"]);
   assert.throws(() => parseTsml({ error: "401" }, tsmlSource, "2026-10-19"));
+});
+
+test("a meeting someone found not meeting carries the data's dated report", () => {
+  const [reported, plain, junk] = parseTsml([
+    { id: "b2b", name: "Back to Basics", day: 2, time: "18:00", report: { date: "2026-12-08", reported: "2026-12-09", note: "On hold <b>for now</b>." } },
+    { id: "yp", name: "Young People", day: 2, time: "19:30" },
+    { id: "x", name: "Bad report", day: 2, time: "20:00", report: { date: "Dec 8" } },
+  ], tsmlSource, "2026-12-09");
+  assert.deepEqual(reported.report, { date: "2026-12-08", note: "On hold for now." });
+  assert.equal(plain.report, null);
+  assert.equal(junk.report, null);
+  assert.equal(parseReport({ date: "2026-12-08" }).note, null);
+  assert.equal(reportedLine(reported.report), "Reported not meeting Tue, Dec 8");
 });
 
 test("BMLT parsing", () => {

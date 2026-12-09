@@ -296,6 +296,9 @@ export function statusText(start, end, now) {
   return null;
 }
 
+/** "Reported not meeting Tue, Dec 8": the short line on a meeting someone found not meeting. */
+export const reportedLine = (report) => `Reported not meeting ${shortDate(report.date)}`;
+
 export function copiedDate(iso) {
   if (!isIsoDate(iso)) return null;
   return shortDate(iso);

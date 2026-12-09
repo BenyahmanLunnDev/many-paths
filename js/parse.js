@@ -80,7 +80,18 @@ function tsmlMeeting(o, source, today) {
     english,
     skip,
     until,
+    report: parseReport(o.report),
   }));
+}
+
+/**
+ * Many Paths' own dated note, added by the data build, when someone went and found the meeting
+ * not meeting and the listing hasn't changed since. It never hides the meeting.
+ */
+export function parseReport(v) {
+  if (!v || typeof v !== "object" || !isIsoDate(v.date)) return null;
+  const note = typeof v.note === "string" ? stripTags(v.note).trim().slice(0, 200) : "";
+  return { date: v.date, note: note || null };
 }
 
 const nullableTags = (s) => (s === null ? null : stripTags(s));
