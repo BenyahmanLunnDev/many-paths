@@ -257,6 +257,38 @@ export function shareStart(place, nearestTown) {
 }
 
 /**
+ * How the plan names its start, in one place for the form, its menu and the map: [title] in
+ * bold, [sub] under it saying what kind of place it is, and [kind] for the icon. The same words
+ * everywhere, so "Near me", "My location" and a saved Home never read as the same thing.
+ */
+export function startInfo(place) {
+  if (!place) return { kind: "none", title: "Choose where you'll start", sub: "A town, an address, your location or a spot on a map" };
+  if (place.nearMe) return { kind: "nearMe", title: place.label, sub: "Your Near me place" };
+  if (place.name) return { kind: "saved", title: place.name, sub: place.label };
+  if (place.here) return { kind: "here", title: "My location", sub: place.label.replace(/^Here · /, "") };
+  if (place.address) {
+    const [street, ...rest] = place.label.split(", ");
+    return { kind: "address", title: street, sub: rest.join(", ") || "Street address" };
+  }
+  if (place.town) return { kind: "town", title: place.label, sub: "From the middle of town" };
+  return { kind: "spot", title: place.label, sub: "A spot picked on the map" };
+}
+
+const titleWord = (w) => (/^(N|S|E|W|NE|NW|SE|SW|PO)$/.test(w) ? w : w.charAt(0) + w.slice(1).toLowerCase());
+
+/**
+ * The Census Bureau's address finder answers in capitals ("1166 OAK ST, EUGENE, OR, 97401");
+ * this makes it read like an address: "1166 Oak St, Eugene, OR 97401".
+ */
+export function addressLabel(matched) {
+  const parts = String(matched ?? "").split(",").map((p) => p.trim()).filter(Boolean);
+  if (parts.length < 3) return parts.map((p) => p.split(/\s+/).map(titleWord).join(" ")).join(", ");
+  const [street, city, state, zip] = parts;
+  const words = (t) => t.split(/\s+/).map(titleWord).join(" ");
+  return `${words(street)}, ${words(city)}, ${state}${zip ? ` ${zip}` : ""}`;
+}
+
+/**
  * One line under the count: how many in-person meetings are in reach that day and how many fit,
  * and when few do, when most of them start, so a thin plan doesn't read as a thin list.
  */

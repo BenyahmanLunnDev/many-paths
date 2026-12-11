@@ -3,8 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  DEFAULT_SETTINGS, busiestHours, cleanSettings, inRushHour, isRushHour, mainCovers, plan, planSummary, reachable,
-  shareStart, span, travelMinutes,
+  DEFAULT_SETTINGS, addressLabel, busiestHours, cleanSettings, inRushHour, isRushHour, mainCovers, plan, planSummary, reachable, shareStart, span, startInfo, travelMinutes,
 } from "../js/plan.js";
 import { covers } from "../js/rows.js";
 import { localParts, zonedTime } from "../js/time.js";
@@ -185,4 +184,21 @@ test("saved settings are checked", () => {
   assert.equal(s.maxTravelMinutes, 45);
   assert.deepEqual(s.fellowships, ["AA"]);
   assert.equal(s.online, true);
+});
+
+test("the start is named the same way everywhere, by what kind of place it is", () => {
+  assert.deepEqual(startInfo(null).kind, "none");
+  assert.deepEqual(startInfo({ nearMe: true, label: "Eugene, OR 97402", lat: 1, lng: 2 }), { kind: "nearMe", title: "Eugene, OR 97402", sub: "Your Near me place" });
+  assert.deepEqual(startInfo({ name: "Home", label: "Spot near Eugene", lat: 1, lng: 2 }), { kind: "saved", title: "Home", sub: "Spot near Eugene" });
+  // Older saved starts were labelled "Here · town".
+  assert.deepEqual(startInfo({ name: null, here: true, label: "Here · Eugene, OR", lat: 1, lng: 2 }), { kind: "here", title: "My location", sub: "Eugene, OR" });
+  assert.deepEqual(startInfo({ name: null, address: true, label: "1166 Oak St, Eugene, OR 97401", lat: 1, lng: 2 }), { kind: "address", title: "1166 Oak St", sub: "Eugene, OR 97401" });
+  assert.equal(startInfo({ name: null, town: true, label: "Springfield, OR", lat: 1, lng: 2 }).kind, "town");
+  assert.equal(startInfo({ name: null, label: "Spot near Eugene", lat: 1, lng: 2 }).kind, "spot");
+});
+
+test("an address from the Census Bureau's finder reads like an address", () => {
+  assert.equal(addressLabel("1166 OAK ST, EUGENE, OR, 97401"), "1166 Oak St, Eugene, OR 97401");
+  assert.equal(addressLabel("2160 W 11TH AVE, EUGENE, OR, 97402"), "2160 W 11th Ave, Eugene, OR 97402");
+  assert.equal(addressLabel("100 N MAIN ST, SAN JOSE, CA"), "100 N Main St, San Jose, CA");
 });

@@ -1,7 +1,7 @@
 // Many Paths on the web: the screens. Logic lives in the other modules; this file reads
 // state, writes HTML (every piece of feed text goes through esc()), and handles taps.
 
-import { DATA, loadCatalog, loadHelplines, loadMeetings, loadPlaces, searchOpenStreetMap } from "./data.js";
+import { DATA, findAddress, loadCatalog, loadHelplines, loadMeetings, loadPlaces, searchOpenStreetMap } from "./data.js";
 import { ATTENDANCE_LABEL, FELLOWSHIPS, FELLOWSHIP_ORDER, HYBRID, IN_PERSON, ONLINE, isJoinable, placeLine } from "./model.js";
 import { describe } from "./labels.js";
 import {
@@ -20,7 +20,7 @@ import {
 import { formatPhone } from "./text.js";
 import {
   CLOSE_CALL, EARLY_CHOICES, TRAVEL_LIMITS, cleanSettings, clockText, fitNote, inputTime, mainCovers, missNote,
-  parseInputTime, plan as makePlan, planSummary, shareStart, travelMinutes, tripSummary,
+  parseInputTime, plan as makePlan, planSummary, shareStart, startInfo, addressLabel, travelMinutes, tripSummary,
 } from "./plan.js";
 import { icon } from "./icons.js";
 
@@ -96,7 +96,13 @@ const state = {
 };
 
 const validPlanPlace = (p) => (validArea(p)
-  ? { name: typeof p.name === "string" && p.name.trim() ? p.name.trim().slice(0, 24) : null, lat: p.lat, lng: p.lng, label: p.label, town: p.town === true }
+  ? {
+    name: typeof p.name === "string" && p.name.trim() ? p.name.trim().slice(0, 24) : null, lat: p.lat, lng: p.lng,
+    label: p.label.replace(/^Here · /, "Near "), town: p.town === true, address: p.address === true,
+    // "My location": where the device was, refreshed when it's old (freshenHere). Older versions
+    // labelled it "Here · town".
+    here: p.here === true || p.label.startsWith("Here · "), at: Number.isFinite(p.at) ? p.at : 0,
+  }
   : null);
 const savedPlanPlaces = store.get("planPlaces", []);
 const planState = {
@@ -176,6 +182,11 @@ function apply(result, token) {
 }
 
 function setArea(area) {
+  if (planState.toNearMe) {
+    planState.toNearMe = false;
+    planState.from = null;
+    store.set("planFrom", null);
+  }
   setState({ area, dayOffset: 0, showEarlier: false });
   refresh();
 }
@@ -635,15 +646,7 @@ function planForm() {
   const t = today();
   const date = planDate();
   const place = planPlace();
-  const from = planState.from;
-  const chips = [];
-  chips.push(`<button class="chip${!from ? " on" : ""}" data-action="plan-from" data-value="" aria-pressed="${!from}">${icon("myLocation", "icon tiny")}Near me: ${esc(state.area?.label ?? "not set")}</button>`);
-  planState.places.forEach((p, i) => {
-    const on = Boolean(from && from.name === p.name && placeKey(from) === placeKey(p));
-    chips.push(`<button class="chip${on ? " on" : ""}" data-action="plan-from" data-value="${i}" aria-pressed="${on}">${icon("place", "icon tiny")}${esc(p.name)}</button>`);
-  });
-  if (from && !from.name) chips.push(`<button class="chip on" data-action="plan-place" aria-pressed="true">${icon("place", "icon tiny")}${esc(from.label)}</button>`);
-  chips.push(`<button class="chip" data-action="plan-place">${icon("search", "icon tiny")}Somewhere else</button>`);
+  const info = startInfo(place);
   const offset = Math.round((Date.parse(date) - Date.parse(t)) / DAY_MS);
   const days = Array.from({ length: 7 }, (_, i) =>
     `<button class="chip${offset === i ? " on" : ""}" data-action="plan-day" data-value="${i}" aria-pressed="${offset === i}">${dayChipLabel(addDays(t, i), t)}</button>`).join("");
@@ -654,10 +657,10 @@ function planForm() {
     `<button class="chip${on ? " on" : ""}" data-action="${action}" data-value="${value}" aria-pressed="${on}">${on ? icon("check", "icon tiny") : ""}${esc(label)}</button>`;
   return `<section class="plan-form" aria-label="Your plan">
     <div>
-      <span class="pf-label">Starting from</span>
-      <div class="chips wrap">${chips.join("")}</div>
-      ${from?.town ? `<p class="muted small pf-hint">Times are from the middle of ${esc(from.label)}. For closer times, search a street address.</p>` : ""}
-      ${from && !from.name ? `<button class="text-btn" data-action="plan-save">Save this place as Home, Work…</button>` : ""}
+      <span class="pf-label" id="pf-start">Starting from</span>
+      ${startButton(info, "pf-start")}
+      ${place?.town ? `<p class="muted small pf-hint">Times are from the middle of ${esc(place.label)}. For closer times, type your street address or pick the spot on a map.</p>` : ""}
+      ${place && !place.name ? `<button class="text-btn pf-save" data-action="plan-save">${icon("heartOutline", "icon tiny")} Save as Home, Work…</button>` : ""}
     </div>
     <div>
       <span class="pf-label">Day</span>
@@ -692,6 +695,16 @@ function planForm() {
     </details>
   </section>`;
 }
+
+const startIcon = (kind) => (kind === "here" ? "myLocation" : kind === "saved" ? "heart" : kind === "none" ? "search" : "place");
+
+/** The one control for where a plan starts: what it is now, and a tap to change it. */
+const startButton = (info, labelledBy) =>
+  `<button type="button" class="start-btn" data-action="plan-place" aria-haspopup="dialog" aria-describedby="${labelledBy}">
+    <span class="start-icon">${icon(startIcon(info.kind))}</span>
+    <span class="start-text"><strong>${esc(info.title)}</strong><small>${esc(info.sub)}</small></span>
+    <span class="start-change">${info.kind === "none" ? "Choose" : "Change"}</span>
+  </button>`;
 
 /** Notes about the lists around the start: weekly copies, and lists the plan can't include. */
 function planNotices(place, statuses, meetings) {
@@ -746,10 +759,11 @@ function planResults() {
   }
   if (!place) {
     out.push(`<section class="welcome"><h2>Where are you starting from?</h2>
-      <p>Choose your Near me place, or search for a starting place like your work or a hotel.</p>
-      <div class="row-btns"><button class="btn" data-action="pick-area">Set Near me</button><button class="btn tonal" data-action="plan-place">Somewhere else</button></div></section>`);
+      <p>Your location, a town, a street address like your work or a hotel, or a spot on a map.</p>
+      <div class="row-btns"><button class="btn" data-action="plan-place">Choose a starting place</button></div></section>`);
     return out.join("");
   }
+  freshenHere();
   preparePlan(place);
   const away = awayFor(place);
   const ownLists = !mainCovers(state.area, place, state.sources, covers);
@@ -813,23 +827,37 @@ function planShareText() {
 }
 
 function planPlaceDialog() {
+  const from = planState.from;
+  const tick = (on) => (on ? `<span class="start-on">${icon("check", "icon tiny")}<span class="sr-only">(now)</span></span>` : "");
+  const choice = (action, info, on, attrs = "") =>
+    `<button type="button" class="suggestion start-choice" data-action="${action}"${attrs}${on ? ' aria-current="true"' : ""}>
+      <span class="start-icon">${icon(startIcon(info.kind))}</span><span class="start-text"><strong>${esc(info.title)}</strong><small>${esc(info.sub)}</small></span>${tick(on)}</button>`;
+  // Every way to start, in one list, each said the same way as on the plan: the place there now
+  // has a tick.
+  const rows = [];
+  if (from && !from.name && !from.here) rows.push(`<li>${choice("plan-keep", startInfo(from), true)}</li>`);
+  rows.push(`<li>${choice("plan-here", { kind: "here", title: "My location", sub: "Where this device is now" }, Boolean(from?.here))}</li>`);
+  rows.push(`<li>${state.area
+    ? choice("plan-nearme", startInfo({ ...state.area, nearMe: true }), !from)
+    : choice("plan-nearme", { kind: "nearMe", title: "Your Near me place", sub: "Not set yet: choose it once, for Near me and here" }, false)}</li>`);
+  planState.places.forEach((p, i) => {
+    const on = Boolean(from?.name && from.name === p.name && placeKey(from) === placeKey(p));
+    rows.push(`<li class="saved-place">${choice("plan-saved", startInfo(p), on, ` data-index="${i}"`)}
+      <button type="button" class="icon-btn" data-action="plan-forget" data-index="${i}" aria-label="Forget ${esc(p.name)}" title="Forget ${esc(p.name)}">${icon("close")}</button></li>`);
+  });
+  rows.push(`<li>${choice("plan-pick", { kind: "spot", title: "Pick the spot on a map", sub: "Move the map until the pin is on it" }, false)}</li>`);
   const dialog = openDialog(`
-    <form method="dialog" class="sheet-body">
+    <form method="dialog" class="sheet-body start-sheet">
       <div class="sheet-head"><h2>Starting from</h2><button class="icon-btn" value="close" aria-label="Close">${icon("close")}</button></div>
-      <button type="button" class="btn wide" data-action="plan-here">${icon("myLocation")} Where I am now</button>
-      <p class="error" id="plan-place-error" role="alert" hidden></p>
       <label class="field">
-        <span class="sr-only">Town, ZIP or address</span>
+        <span class="sr-only">Town, ZIP or street address</span>
         ${icon("search")}
-        <input id="plan-q" type="search" placeholder="Town, ZIP or address" autocomplete="off" enterkeyhint="search">
+        <input id="plan-q" type="search" placeholder="Town, ZIP or street address" autocomplete="off" enterkeyhint="search">
       </label>
-      <ul class="suggestions" id="plan-found" role="listbox" aria-label="Places"></ul>
-      <button type="button" class="btn tonal wide" data-action="plan-pick">${icon("place")} Pick the spot on a map</button>
-      <p class="muted small">A town or ZIP code starts from its middle; for an exact spot, pick it on a map. Nothing you type is sent anywhere, and saved places stay in this browser.</p>
-      ${planState.places.length ? `<h3>Saved places</h3><ul class="suggestions">${planState.places.map((p, i) =>
-        `<li class="saved-place"><button type="button" class="suggestion" data-action="plan-saved" data-index="${i}">${icon("place")} ${esc(p.name)} · ${esc(p.label)}</button>
-          <button type="button" class="icon-btn" data-action="plan-forget" data-index="${i}" aria-label="Forget ${esc(p.name)}">${icon("close")}</button></li>`).join("")}</ul>` : ""}
-      <div class="sheet-actions"><button class="btn" value="done">Done</button></div>
+      <ul class="suggestions" id="plan-found" role="listbox" aria-label="Places found"></ul>
+      <p class="error" id="plan-place-error" role="alert" hidden></p>
+      <ul class="suggestions start-list" aria-label="Ways to start">${rows.join("")}</ul>
+      <p class="muted small">Towns and ZIP codes are found right in this browser. A street address is looked up only when you choose it, by the U.S. Census Bureau's free address finder, which gets just that address. Saved places stay in this browser.</p>
     </form>`, "Where the plan starts");
   const input = dialog.querySelector("#plan-q");
   const results = dialog.querySelector("#plan-found");
@@ -840,38 +868,55 @@ function planPlaceDialog() {
     error.textContent = text;
     error.hidden = !text;
   };
-  // [note] goes under the places: a hint, or why nothing matched. Places with [pick] open the
-  // map there, for a street address's exact spot.
+  // [note] goes under the places: a hint, or why nothing matched.
   const show = (places, note = "") => {
     found = places;
-    results.innerHTML = places.map((p, i) => `<li><button type="button" class="suggestion" data-action="plan-found" data-index="${i}">${icon("place")} <span>${esc(p.label)}${p.pick ? ` <span class="muted">· find the spot on a map</span>` : ""}</span></button></li>`).join("") +
+    results.innerHTML = places.map((p, i) => `<li><button type="button" class="suggestion" data-action="plan-found" data-index="${i}">${icon(p.address ? "search" : "place")} <span class="start-text"><span>${esc(p.label)}</span>${p.sub ? `<small>${esc(p.sub)}</small>` : ""}</span></button></li>`).join("") +
       (note ? `<li class="muted small">${note}</li>` : "");
   };
-  const choose = (p) => {
-    if (!p) return;
-    dialog.close();
-    if (p.pick) return planPickDialog(p, 14);
-    startPlanFrom({ name: null, lat: p.lat, lng: p.lng, label: p.label, town: true });
-  };
-  // Everything is found in the town list on this device. A street address isn't looked up
-  // anywhere: its town is offered, and the exact spot is picked on a map.
+  // The Near me place's town and state, for a street address typed without them.
+  const areaTown = () => /^[^,]+, [A-Z]{2}\b/.exec(state.area?.label ?? "")?.[0] ?? "";
+  // Towns and ZIP codes come from the town list on this device. A street address gets one row
+  // that looks it up when chosen, and its town, to pick the spot on a map instead.
   const lookup = async (q) => {
     if (/^\d{1,4}$/.test(q)) return { places: [], note: "Keep typing: a ZIP code has 5 numbers." };
     const index = await loadPlaces();
     if (/\d/.test(q) && !/^\d{5}(-\d{4})?$/.test(q)) {
-      const towns = townsInAddress(index, q).map((p) => ({ ...p, pick: true }));
-      return {
-        places: towns,
-        note: towns.length ? "Street addresses aren't looked up, so yours stays private. Choose the town, then move the map to the spot."
-          : "Street addresses aren't looked up, so yours stays private. Add the town or ZIP code, or pick the spot on a map.",
-      };
+      const towns = townsInAddress(index, q);
+      const stateCode = towns[0]?.label.split(", ")[1];
+      const where = towns.length || /\b\d{5}\b/.test(q) || /,\s*[A-Za-z]{2}\s*$/.test(q) ? "" : areaTown();
+      const query = where ? `${q}, ${where}`
+        : stateCode && !new RegExp(`\\b${stateCode}\\b`).test(q.toUpperCase()) ? `${q}, ${stateCode}` : q;
+      const address = { address: true, query, label: `Look up ${q}${where ? `, ${where}` : ""}`, sub: "Its exact spot, from the U.S. Census Bureau's address finder" };
+      return { places: [address, ...towns.map((p) => ({ ...p, pick: true, sub: "Or pick the spot on a map of this town" }))], note: "" };
     }
     const towns = searchPlaces(index, q);
     return { places: towns, note: towns.length || q.length < 3 ? "" : "No town with meetings matches. Try a nearby town or a ZIP code, or pick the spot on a map." };
   };
+  const lookUpAddress = async (p) => {
+    say("");
+    results.innerHTML = `<li class="muted small" role="status">Looking up the address…</li>`;
+    const others = found.filter((x) => !x.address);
+    try {
+      const hit = await findAddress(p.query);
+      if (!dialog.open) return;
+      if (!hit) return show(others, "The address finder doesn't know that address. Check the street and town, or pick the spot on a map.");
+      dialog.close();
+      startPlanFrom({ name: null, lat: hit.lat, lng: hit.lng, label: addressLabel(hit.matched), address: true });
+    } catch {
+      if (dialog.open) show(others, "Couldn't reach the address finder. Pick the spot on a map instead.");
+    }
+  };
+  const choose = (p) => {
+    if (!p) return;
+    if (p.address) return lookUpAddress(p);
+    dialog.close();
+    if (p.pick) return planPickDialog(p, 15);
+    startPlanFrom({ name: null, lat: p.lat, lng: p.lng, label: p.label, town: true });
+  };
   const go = async () => {
     const q = input.value.trim();
-    if (!q) return dialog.close();
+    if (!q) return;
     clearTimeout(timer);
     say("");
     try {
@@ -901,58 +946,91 @@ function planPlaceDialog() {
       go();
     }
   });
-  dialog.querySelector('button[value="done"]').addEventListener("click", (e) => {
-    if (!input.value.trim()) return;
-    e.preventDefault();
-    go();
-  });
   dialog.addEventListener("click", (e) => {
     const el = e.target.closest("[data-action]");
     if (!el) return;
     const i = +el.dataset.index;
-    if (el.dataset.action === "plan-found") choose(found[i]);
-    if (el.dataset.action === "plan-pick") {
+    const action = el.dataset.action;
+    if (action === "plan-found") choose(found[i]);
+    if (action === "plan-keep") dialog.close();
+    if (action === "plan-pick") {
       // Start the map where it's most likely to be: a town just typed, else the plan's place.
-      const here = found[0] ?? planPlace();
+      const here = found.find((p) => !p.address) ?? planPlace();
+      const typed = found.some((p) => !p.address);
       dialog.close();
-      planPickDialog(here ?? { lat: 39.5, lng: -98.35 }, found[0] ? 14 : here ? (here.town || here.nearMe ? 13 : 15) : 3.5);
+      planPickDialog(here ?? { lat: 39.5, lng: -98.35 }, typed ? 14 : here ? (here.town || here.nearMe ? 13 : 15) : 3.5);
     }
-    if (el.dataset.action === "plan-saved") {
+    if (action === "plan-nearme") {
+      dialog.close();
+      if (state.area) return startPlanFrom(null);
+      // Setting Near me from here starts the plan there too, once it's chosen.
+      planState.toNearMe = true;
+      areaDialog()?.addEventListener("close", () => setTimeout(() => { planState.toNearMe = false; }, 0));
+    }
+    if (action === "plan-saved") {
       dialog.close();
       startPlanFrom(planState.places[i]);
     }
-    if (el.dataset.action === "plan-forget") {
+    if (action === "plan-forget") {
       const gone = planState.places[i];
       planState.places = planState.places.filter((_, j) => j !== i);
       store.set("planPlaces", planState.places);
-      el.closest("li").remove();
+      dialog.close();
       if (planState.from && planState.from.name === gone.name) startPlanFrom({ ...gone, name: null });
       else render();
+      planPlaceDialog();
     }
-    if (el.dataset.action === "plan-here") {
+    if (action === "plan-here") {
       if (!navigator.geolocation) return say("This browser can't share a location. Type a place instead.");
       el.disabled = true;
-      el.textContent = "Finding you…";
-      navigator.geolocation.getCurrentPosition(async (pos) => {
-        const { latitude: lat, longitude: lng } = pos.coords;
-        let name = null;
-        try {
-          name = nearestPlace(await loadPlaces(), lat, lng);
-        } catch {
-          // the label is a nicety
-        }
+      el.querySelector("small").textContent = "Finding you…";
+      locateHere((place) => {
         dialog.close();
-        startPlanFrom({ name: null, lat, lng, label: `Here · ${name ?? "your location"}`, town: false });
-      }, (err) => {
+        startPlanFrom(place);
+      }, (text) => {
         el.disabled = false;
-        el.innerHTML = `${icon("myLocation")} Where I am now`;
-        say(err.code === err.PERMISSION_DENIED
-          ? "Location is turned off for this site. Type a place instead, or allow location in your browser's settings."
-          : "Couldn't get your location. Type a place instead.");
-      }, { enableHighAccuracy: false, timeout: 20000, maximumAge: 10 * 60000 });
+        el.querySelector("small").textContent = "Where this device is now";
+        say(text);
+      });
     }
   });
   setTimeout(() => !isApple && input.focus(), 50);
+}
+
+/** "My location" for a plan: the device's spot, named by the town it's near. */
+function locateHere(done, failed = () => {}) {
+  navigator.geolocation.getCurrentPosition(async (pos) => {
+    const { latitude: lat, longitude: lng } = pos.coords;
+    let name = null;
+    try {
+      name = nearestPlace(await loadPlaces(), lat, lng);
+    } catch {
+      // the label is a nicety
+    }
+    done({ name: null, lat, lng, label: name ? `Near ${name}` : "Where you are", here: true, at: Date.now() });
+  }, (err) => {
+    failed(err.code === err.PERMISSION_DENIED
+      ? "Location is turned off for this site. Type a place instead, or allow location in your browser's settings."
+      : "Couldn't get your location. Type a place instead.");
+  }, { enableHighAccuracy: false, timeout: 20000, maximumAge: 5 * 60000 });
+}
+
+let hereAsked = 0;
+/**
+ * "My location" follows the device: when it's more than 15 minutes old and the browser already
+ * lets this site see the location (so nothing asks), it's found again quietly.
+ */
+function freshenHere() {
+  const f = planState.from;
+  if (!f?.here || Date.now() - f.at < 15 * 60000 || Date.now() - hereAsked < 60000) return;
+  if (!navigator.geolocation || !navigator.permissions?.query) return;
+  hereAsked = Date.now();
+  navigator.permissions.query({ name: "geolocation" }).then((p) => {
+    if (p.state !== "granted") return;
+    locateHere((place) => {
+      if (planState.from?.here) startPlanFrom(place);
+    });
+  }).catch(() => {});
 }
 
 /**
@@ -994,12 +1072,13 @@ function planPickDialog(center, zoom) {
 }
 
 function planSaveDialog() {
-  const from = planState.from;
+  const from = planPlace();
   if (!from || from.name) return;
+  const info = startInfo(from);
   const dialog = openDialog(`
     <form method="dialog" class="sheet-body">
       <div class="sheet-head"><h2>Save this place</h2><button class="icon-btn" value="close" aria-label="Close">${icon("close")}</button></div>
-      <p class="muted">${esc(from.label)}</p>
+      <p class="muted">${esc(info.title)} · ${esc(info.sub)}</p>
       <div class="chips wrap">${["Home", "Work"].map((n) => `<button type="button" class="chip" data-name="${n}">${n}</button>`).join("")}</div>
       <label class="field plain"><span class="sr-only">Name</span><input id="plan-name" type="text" maxlength="24" placeholder="Name" autocomplete="off"></label>
       <div class="sheet-actions"><button class="btn tonal" value="cancel">Cancel</button><button class="btn" value="save">Save</button></div>
@@ -1012,7 +1091,8 @@ function planSaveDialog() {
   const save = () => {
     const name = input.value.trim().slice(0, 24);
     if (!name) return input.focus();
-    const place = { ...from, name };
+    // A saved place stays where it is: "My location" becomes the spot the device was at.
+    const place = { name, lat: from.lat, lng: from.lng, label: from.label, town: from.town === true, address: from.address === true };
     planState.places = [...planState.places.filter((p) => p.name.toLowerCase() !== name.toLowerCase()), place].slice(-8);
     store.set("planPlaces", planState.places);
     dialog.close();
@@ -1034,12 +1114,6 @@ function planSaveDialog() {
 function planAction(action, value) {
   const s = planState.settings;
   switch (action) {
-    case "plan-from":
-      if (value === "") {
-        if (!state.area) return areaDialog(), true;
-        startPlanFrom(null);
-      } else startPlanFrom(planState.places[+value] ?? null);
-      return true;
     case "plan-place": return planPlaceDialog(), true;
     case "plan-save": return planSaveDialog(), true;
     case "plan-day":
@@ -1370,7 +1444,7 @@ function aboutView() {
       </section>
       <section class="card-block">
         <h2>Privacy</h2>
-        <p>No account, no ads, no tracking. Your place, distance and saved meetings stay in this browser. NA meetings come from the same daily copy as every other list, so nothing about your place goes to NA. Town names you type are looked up in a list that comes with the meeting data; only a place it doesn't know, or a street address you type in Plan ahead, is looked up on OpenStreetMap. Plan ahead's places and times stay in this browser too. On a computer, the map comes from OpenFreeMap (made from OpenStreetMap), which sees the map area your browser asks for, as any website would.</p>
+        <p>No account, no ads, no tracking. Your place, distance and saved meetings stay in this browser. NA meetings come from the same daily copy as every other list, so nothing about your place goes to NA. Town names you type are looked up in a list that comes with the meeting data; only a place it doesn't know is looked up on OpenStreetMap. In Plan ahead, a street address you choose to look up goes to the U.S. Census Bureau's address finder, and nothing else goes with it. Plan ahead's places and times stay in this browser too. On a computer, the map comes from OpenFreeMap (made from OpenStreetMap), which sees the map area your browser asks for, as any website would.</p>
         <p>${ext(PRIVACY_URL, "Read the full privacy policy", "link")}</p>
       </section>
       <section class="card-block">
@@ -1603,6 +1677,7 @@ function areaDialog() {
     input.dispatchEvent(new Event("input"));
   });
   setTimeout(() => !isApple && input.focus(), 50);
+  return dialog;
 }
 
 function locate(button) {
@@ -1780,6 +1855,14 @@ document.addEventListener("click", (e) => {
     case "clear-types":
       setState({ types: [], limit: PAGE, typesOpen: false });
       return render();
+    case "desk-map": {
+      const hide = !mapHidden();
+      store.set("mapHidden", hide);
+      if (hide) forgetMap();
+      render();
+      if (hide) toast("Map hidden. “Show map” at the top brings it back.");
+      return resizeMap();
+    }
     case "desk-layout":
       store.set("deskLayout", deskLayout() === "top" ? "side" : "top");
       render();
@@ -1907,6 +1990,8 @@ const PIN = { AA: "#2f55c8", NA: "#2e7d32", REFUGE: "#c76a00", DHARMA: "#8e44a0"
 const pinColor = (f) => PIN[f] ?? PIN.OTHER;
 
 const deskLayout = () => (store.get("deskLayout", "top") === "side" ? "side" : "top");
+// The map can be put away (the map button at the top) and brought back the same way.
+const mapHidden = () => store.get("mapHidden", false) === true;
 const SIZE_LIMITS = { filters: [210, 420], side: [300, 1100], map: [140, 2000] };
 
 function applySizes(desk) {
@@ -1990,6 +2075,9 @@ function deskTop(view) {
     <nav class="dtabs" aria-label="Sections">${tab("near", "#/", "place", "Near me")}${tab("online", "#/online", "videocam", "Online")}${tab("plan", "#/plan", "dateRange", "Plan ahead", planIsNew())}${tab("saved", "#/saved", "heart", "Saved")}</nav>
     ${view === "plan" ? `<span class="dsearch-gap"></span>` : `<label class="dsearch">${icon("search")}<input id="q" type="search" placeholder="Search names, places and types across the week" value="${esc(state.query)}" autocomplete="off" aria-label="Search meetings"></label>`}
     <div class="dtop-actions">
+      ${mapHidden()
+        ? `<button class="btn tonal" data-action="desk-map" aria-pressed="false" title="Show the map again">${icon("map")}<span>Show map</span></button>`
+        : `<button class="icon-btn" data-action="desk-map" aria-pressed="true" aria-label="Hide the map" title="Hide the map">${icon("map")}</button>`}
       <button class="icon-btn" data-action="desk-layout" aria-label="${top ? "Show filters in a column" : "Show filters above the list"}" title="${top ? "Filters in a column" : "Filters above the list"}">${icon(top ? "viewSidebar" : "viewAgenda")}</button>
       <a class="btn tonal" href="#/get" aria-label="Get the phone app" title="Get the free phone app: App Store and Google Play links. Nothing downloads to this computer.">${icon("download")}<span>Get the app</span></a>
       <button class="icon-btn" data-action="share-menu" aria-label="Share" title="${SHARE_TITLE}">${icon("share")}</button>
@@ -2196,7 +2284,7 @@ function deskMap(selected) {
   }
   const open = selected ? meetingByKey(selected) : null;
   if (open && open.attendance !== ONLINE && !rows.some((r) => r.m.key === open.key)) rows.push(row(open, nextOccurrence(open, Date.now()), zoneOf(open), null));
-  const hasMap = view === "plan" ? Boolean(place) : Boolean(state.area) && (view === "near" || rows.length > 0);
+  const hasMap = !mapHidden() && (view === "plan" ? Boolean(place) : Boolean(state.area) && (view === "near" || rows.length > 0));
   desk.dataset.map = String(hasMap);
   if (!hasMap) return;
   const seen = new Set();
@@ -2209,7 +2297,11 @@ function deskMap(selected) {
     time: clock(r.start, r.tz),
     place: r.m.locationName ?? r.m.address ?? r.m.name,
   }));
+  const startName = place ? startInfo(place).title : "Near me";
   drawMap(el, {
+    start: place
+      ? { lat: place.lat, lng: place.lng, name: startName, tip: `Starting from ${startName}` }
+      : view === "near" ? { lat: state.area.lat, lng: state.area.lng, name: startName, tip: `Near me: ${state.area.label}` } : null,
     center: place ?? state.area,
     radiusMiles: place ? reachMiles(planState.settings) : state.radius,
     points,
@@ -2316,6 +2408,28 @@ loadHelplines().then((lines) => {
 });
 loadCatalog().catch(() => {});
 
+// A new version of the site installs itself in the background (sw.js) and takes over. A page
+// opened a moment ago, or not being looked at, reloads into it at once; a page someone is using
+// says so, and reloads when they choose. So nobody keeps seeing an old version for a visit.
 if ("serviceWorker" in navigator && location.protocol === "https:") {
-  navigator.serviceWorker.register("sw.js").catch(() => {});
+  const updating = Boolean(navigator.serviceWorker.controller);
+  let switched = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!updating || switched) return;
+    switched = true;
+    const busy = document.querySelector("dialog[open]") || document.activeElement?.matches?.("input, textarea");
+    if (!busy && (performance.now() < 12000 || document.visibilityState === "hidden")) return location.reload();
+    const bar = document.createElement("div");
+    bar.className = "update-bar";
+    bar.setAttribute("role", "status");
+    bar.innerHTML = `<span>Many Paths has been updated.</span><button type="button" class="btn">Reload</button>`;
+    bar.querySelector("button").addEventListener("click", () => location.reload());
+    document.body.append(bar);
+  });
+  navigator.serviceWorker.register("sw.js").then((reg) => {
+    // A tab left open for days still hears about a new version when it's looked at again.
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") reg.update().catch(() => {});
+    });
+  }).catch(() => {});
 }

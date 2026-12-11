@@ -99,6 +99,7 @@ let searchButton = null;
 let located = false;
 let lastFit = "";
 let popup = null;
+let startMarker = null;
 
 const empty = { type: "FeatureCollection", features: [] };
 
@@ -172,9 +173,35 @@ function addLayers() {
   });
 }
 
+/**
+ * Where the list or plan starts, always on the map: the Near me place, or the plan's start. So
+ * the ring has a middle you can see, without the map's own "where am I" button.
+ */
+function placeStart(start) {
+  if (!start) {
+    startMarker?.remove();
+    startMarker = null;
+    return;
+  }
+  if (!startMarker) {
+    const el = document.createElement("div");
+    el.className = "start-pin";
+    el.innerHTML = `<span class="start-dot"></span><span class="start-name"></span>`;
+    // The dot's middle on the spot: the dot is 18px across, at the left of the label.
+    startMarker = new gl.Marker({ element: el, anchor: "left", offset: [-9, 0] });
+  }
+  const el = startMarker.getElement();
+  el.querySelector(".start-name").textContent = start.name;
+  el.title = start.tip;
+  el.setAttribute("aria-label", start.tip);
+  el.setAttribute("role", "img");
+  startMarker.setLngLat([start.lng, start.lat]).addTo(map);
+}
+
 function flush() {
   if (!pending || !map?.getSource("meetings")) return;
-  const { center, radiusMiles, points, selected } = pending;
+  const { center, radiusMiles, points, selected, start } = pending;
+  placeStart(start);
   map.getSource("meetings").setData(features(points, selected));
   map.getSource("area")?.setData(areaShape(center, radiusMiles));
   const fitId = `${center.lat},${center.lng},${radiusMiles}`;
@@ -196,8 +223,9 @@ function flush() {
 /**
  * Draws [points] ({key, lat, lng, color, title, time, place}) in [el], fitted to [center] and
  * [radiusMiles]; [selected] gets the big pin, and clicking a pin calls [pick] with its key.
+ * [start] ({lat, lng, name, tip}) marks where the list or plan starts.
  */
-export async function drawMap(el, { center, radiusMiles, points, selected, pick, searchHere }) {
+export async function drawMap(el, { center, radiusMiles, points, selected, pick, searchHere, start = null }) {
   try {
     gl = await loadLib();
   } catch {
@@ -207,10 +235,11 @@ export async function drawMap(el, { center, radiusMiles, points, selected, pick,
   if (!el.isConnected) return;
   onPick = pick;
   onSearchHere = searchHere;
-  pending = { center, radiusMiles, points, selected };
+  pending = { center, radiusMiles, points, selected, start };
   const want = wantedTheme();
   if (!map || host !== el) {
     map?.remove();
+    startMarker = null;
     host = el;
     theme = want;
     lastFit = "";
@@ -320,6 +349,7 @@ export function resizeMap() {
 export function forgetMap() {
   map?.remove();
   map = null;
+  startMarker = null;
   host = null;
   themeControl = null;
   searchButton = null;

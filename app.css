@@ -378,6 +378,38 @@ button { font: inherit; color: inherit; }
 .plan-form .chips { padding: 2px 0; }
 .pf-label { display: block; margin: 0 2px 6px; color: var(--muted); font-size: 14px; font-weight: 600; }
 .pf-hint { margin: 6px 2px 0; }
+/* Where the plan starts: one button that says what it is now, and opens every way to change it. */
+.start-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.start-btn:hover { box-shadow: 0 0 0 2px var(--brand-soft), var(--shadow); }
+.start-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--brand); }
+.start-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--brand-soft); color: var(--on-brand-soft); }
+.start-icon .icon { width: 20px; height: 20px; }
+.start-text { flex: 1; display: grid; min-width: 0; }
+.start-text strong { font-size: 16.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.start-text small { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.start-change { flex: none; color: var(--brand); font-size: 15px; font-weight: 600; }
+.pf-save { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; }
+.start-list { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
+.start-choice { min-height: 56px; color: var(--text); font: inherit; }
+.start-choice[aria-current="true"] { background: var(--brand-soft); }
+.start-choice .start-icon .icon { color: var(--on-brand-soft); }
+.start-on { display: grid; place-items: center; flex: none; color: var(--brand); }
+#plan-found .start-text > span { font-weight: 600; }
 /* Side by side when each box has room for "12:30 PM" and its clock; stacked when it doesn't. */
 .pf-times { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(152px, 100%), 1fr)); gap: 10px; }
 .tbox { container-type: inline-size; display: grid; gap: 2px; padding: 10px 14px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); cursor: pointer; }
@@ -551,6 +583,28 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
   transition: opacity 0.2s, transform 0.2s;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+/* A newer version of the site is ready: it stays until the person reloads. */
+.update-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 20px);
+  z-index: 21;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 8px 8px 18px;
+  border-radius: 14px;
+  background: #1f2b2d;
+  color: #eef6f6;
+  font-size: 15px;
+  transform: translateX(-50%);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+}
+/* Where the list or the plan starts, on the computer map: a dot and its name. */
+.start-pin { display: flex; align-items: center; gap: 6px; pointer-events: none; }
+.start-dot { flex: none; width: 18px; height: 18px; border: 3px solid #fff; border-radius: 50%; background: #1a73e8; box-shadow: 0 0 0 6px rgb(26 115 232 / 22%), 0 1px 4px rgb(0 0 0 / 35%); }
+.start-name { padding: 2px 8px; border-radius: 999px; background: #fff; color: #13262b; font-size: 13px; font-weight: 700; white-space: nowrap; box-shadow: 0 1px 4px rgb(0 0 0 / 30%); }
 
 /* Tonal buttons on tinted cards need their own background to stand out. */
 .welcome .btn.tonal, .crisis .btn.tonal { background: var(--surface); color: var(--text); }
@@ -765,6 +819,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
   .map-theme svg { width: 18px; height: 18px; fill: #333; }
   .pin-tip .maplibregl-popup-tip { border-top-color: var(--surface); border-bottom-color: var(--surface); }
   .toast { bottom: 24px; }
+  .update-bar { bottom: 24px; }
 }
 
 /* Laptops and scaled screens (about 1100 to 1360 wide). */

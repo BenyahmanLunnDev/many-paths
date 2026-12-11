@@ -136,6 +136,42 @@ export function loadPlaces() {
   return placesPromise;
 }
 
+let addressCalls = 0;
+
+/**
+ * A U.S. street address's spot, from the Census Bureau's free address finder: only when someone
+ * chooses to look up the address they typed, and only that address goes. Its answer comes as a
+ * script (it doesn't answer other sites' fetches), checked here before it's used. Resolves to
+ * {lat, lng, matched} or null when it doesn't know the address.
+ */
+export function findAddress(address, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    const name = `manyPathsAddress${++addressCalls}`;
+    const script = document.createElement("script");
+    const finish = (value, error) => {
+      clearTimeout(timer);
+      delete window[name];
+      script.remove();
+      if (error) reject(error);
+      else resolve(value);
+    };
+    const timer = setTimeout(() => finish(null, new Error("The address finder didn't answer")), timeoutMs);
+    window[name] = (data) => {
+      const hit = data?.result?.addressMatches?.[0];
+      const lat = Number(hit?.coordinates?.y);
+      const lng = Number(hit?.coordinates?.x);
+      finish(hit && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+        ? { lat, lng, matched: String(hit.matchedAddress ?? address) }
+        : null);
+    };
+    script.onerror = () => finish(null, new Error("Couldn't reach the address finder"));
+    script.referrerPolicy = "no-referrer";
+    script.src = "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?benchmark=Public_AR_Current&format=jsonp" +
+      `&callback=${name}&address=${encodeURIComponent(address.slice(0, 200))}`;
+    document.head.append(script);
+  });
+}
+
 /** OpenStreetMap's search, only for places the meeting index doesn't know. */
 export async function searchOpenStreetMap(query) {
   const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&countrycodes=us,ca,pr,gu,vi,as,mp&q=" +
