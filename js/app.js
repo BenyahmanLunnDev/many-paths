@@ -1497,9 +1497,10 @@ function getView() {
 // ---- Pass it on: the flyer and the picture, for people who'd like to share Many Paths (#/flyer) ----
 // The files in flyer/ come from marketing/build.py in the app repo.
 
-const POST_TEXT = "Many Paths is a free app for finding recovery meetings near you and online: AA, NA, Al-Anon, " +
-  "Refuge Recovery, Recovery Dharma, CMA, Wellbriety and more, in one list. No ads, no account, no tracking. " +
-  "iPhone, Android or any web browser: manypathsmeetings.com/get";
+const POST_TEXT = "Many Paths is a free website and app for finding recovery meetings near you and online: AA, NA, " +
+  "Al-Anon, Refuge Recovery, Recovery Dharma, LifeRing, CMA, Wellbriety and more, in one list. It can even plan around " +
+  "your free time and tell you when to leave. No ads, no account, no tracking. Use it in any web browser at " +
+  "manypathsmeetings.com, or get the free app for iPhone or Android at manypathsmeetings.com/get";
 const PICTURE_URL = "flyer/Many-Paths-picture.png";
 let picture = null; // the picture as a file, fetched ahead so a tap on Share opens the share sheet at once
 
@@ -1531,7 +1532,7 @@ function flyerView() {
       <section class="card-block">
         <h2>A picture to post</h2>
         <p>Square, for Facebook, Instagram, X or a group chat.</p>
-        <img class="preview" src="${PICTURE_URL}" width="1080" height="1080" alt="Many Paths: recovery meetings near you and online, all in one place. A phone shows online meetings starting soon. manypathsmeetings.com">
+        <img class="preview" src="${PICTURE_URL}" width="1080" height="1080" alt="Many Paths: recovery meetings near you and online, all in one place. A phone shows Plan ahead: the meetings that fit an evening, each with when to leave. manypathsmeetings.com works in any web browser, and manypathsmeetings.com/get has the free app for iPhone and Android.">
         <p class="row-btns">
           ${canShareFiles() ? `<button class="btn" data-action="share-picture">${icon("share")} Share the picture</button>` : ""}
           <a class="btn${canShareFiles() ? " tonal" : ""}" href="${PICTURE_URL}" download>${icon("download")} Save the picture</a>
