@@ -127,6 +127,18 @@ export function loadHelplines() {
   return helplinesPromise;
 }
 
+let eventsPromise = null;
+/** Holiday events from the daily data ({window, events}); an empty list when there are none or it fails. */
+export function loadEvents() {
+  eventsPromise ??= getJson(DATA + "events.json", 30000)
+    .then((d) => ({ window: d?.window ?? null, events: Array.isArray(d?.events) ? d.events : [] }))
+    .catch(() => {
+      eventsPromise = null;
+      return { window: null, events: [] };
+    });
+  return eventsPromise;
+}
+
 let placesPromise = null;
 export function loadPlaces() {
   placesPromise ??= getJson(DATA + "places.json").catch((e) => {

@@ -1,7 +1,8 @@
 // Many Paths on the web: the screens. Logic lives in the other modules; this file reads
 // state, writes HTML (every piece of feed text goes through esc()), and handles taps.
 
-import { DATA, findAddress, loadCatalog, loadHelplines, loadMeetings, loadPlaces, searchOpenStreetMap } from "./data.js";
+import { DATA, findAddress, loadCatalog, loadEvents, loadHelplines, loadMeetings, loadPlaces, searchOpenStreetMap } from "./data.js";
+import { EVENT_MILES, eventShareText, eventTile, eventTimes, eventWhen, eventsNear, happeningNow } from "./events.js";
 import { ATTENDANCE_LABEL, FELLOWSHIPS, FELLOWSHIP_ORDER, HYBRID, IN_PERSON, ONLINE, isJoinable, placeLine } from "./model.js";
 import { describe } from "./labels.js";
 import {
@@ -93,6 +94,9 @@ const state = {
   onlineWhen: "soon",
   showEarlier: false,
   limit: PAGE,
+  events: [], // holiday events from the daily data (events.js)
+  eventWindow: null, // {start, end} while holiday events are being gathered, else null
+  eventsAll: false,
 };
 
 const validPlanPlace = (p) => (validArea(p)
@@ -360,6 +364,7 @@ function nearList() {
   }
   const date = addDays(t, state.dayOffset);
   const rows = nearbyRows(state, date);
+  out.push(eventsCard());
   out.push(holidayNotice(date, t));
   if (!state.loaded) {
     out.push(loadingCard("Checking NA, AA, Refuge Recovery, Recovery Dharma, CMA and local groups."));
@@ -384,6 +389,60 @@ function nearList() {
   }
   out.push(footer());
   return out.join("");
+}
+
+// ---- Holiday events: alkathons, potlucks and parties from local groups' own calendars ----
+
+const eventTipUrl = () => `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Holiday event")}` +
+  `&body=${encodeURIComponent("What, where, when, and a link or flyer if there is one:\n\n")}`;
+
+/** The town in "1 Main St, Eugene, OR 97402". */
+function townOf(address) {
+  const parts = (address ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  return parts.length >= 3 ? parts[parts.length - 2] : null;
+}
+
+const EVENTS_SHOWN = 2; // the rest open with "Show all", so today's meetings stay near the top
+
+function eventsCard() {
+  if (!state.eventWindow || !state.area) return "";
+  const now = Date.now();
+  const rows = eventsNear(state.events, state.area, state.radius, now);
+  const reach = Math.max(state.radius, EVENT_MILES);
+  if (!rows.length) {
+    if (store.get("eventsNoneSeen", null) === state.eventWindow.start) return "";
+    return notice("Holiday events", `None are listed within ${reach} miles yet. Know of an alkathon, potluck or holiday party near you? Tell us and we'll add it.`,
+      `<a class="text-btn" href="${esc(eventTipUrl())}">Tell us</a><button class="text-btn" data-action="dismiss-events-none">OK</button>`);
+  }
+  const shown = state.eventsAll ? rows : rows.slice(0, EVENTS_SHOWN);
+  return `<section class="events" aria-label="Holiday events near you">
+    <div class="events-head"><h2>Holiday events near you</h2><span class="events-count">${rows.length}</span></div>
+    <p class="events-sub">Alkathons, potlucks and parties from local groups' own calendars, within ${reach} miles. Check the details before you go.</p>
+    ${shown.map((r) => eventItem(r, now)).join("")}
+    <div class="events-foot">
+      ${rows.length > EVENTS_SHOWN ? `<button class="text-btn" data-action="events-all" aria-expanded="${state.eventsAll}">${state.eventsAll ? "Show fewer" : `Show all ${rows.length}`}</button>` : "<span></span>"}
+      <a class="text-btn" href="${esc(eventTipUrl())}">Know of one that's missing?</a>
+    </div>
+  </section>`;
+}
+
+function eventItem(r, now) {
+  const e = r.e;
+  const tile = eventTile(r);
+  const where = e.approximate ? `Somewhere in the ${e.area ?? "area"} · see details`
+    : [e.place ?? e.address, e.place ? townOf(e.address) : null, r.dist != null ? formatMiles(r.dist) : null].filter(Boolean).join(" · ");
+  const directions = e.approximate ? null : directionsUrl({ address: e.address, lat: e.latitude, lng: e.longitude });
+  return `<article class="event">
+    <div class="ev-tile" aria-hidden="true"><span>${esc(tile.mon)}</span><strong>${esc(tile.day)}</strong></div>
+    <div class="ev-body">
+      <h3>${esc(e.title)}</h3>
+      <p class="ev-when">${esc(eventWhen(r))}${happeningNow(r, now) ? ` · <span class="ev-now">Happening now</span>` : ""}</p>
+      ${where ? `<p class="ev-where">${esc(where)}</p>` : ""}
+      ${e.about ? `<p class="ev-about">${esc(e.about)}</p>` : ""}
+      <p class="ev-links">${e.url ? ext(e.url, `Details ${icon("openInNew", "icon tiny")}`, "text-btn") : ""}${directions ? ext(directions, "Directions", "text-btn") : ""}<button class="text-btn" data-action="share-event" data-id="${esc(e.id)}">Share</button></p>
+      ${e.source ? `<p class="ev-from">From ${esc(e.source)}</p>` : ""}
+    </div>
+  </article>`;
 }
 
 function copies() {
@@ -1920,6 +1979,18 @@ document.addEventListener("click", (e) => {
     case "toggle-earlier":
       setState({ showEarlier: !state.showEarlier });
       return updateList();
+    case "events-all":
+      state.eventsAll = !state.eventsAll;
+      return updateList();
+    case "dismiss-events-none":
+      store.set("eventsNoneSeen", state.eventWindow?.start ?? null);
+      return updateList();
+    case "share-event": {
+      const ev = state.events.find((x) => x.id === el.dataset.id);
+      const times = ev && eventTimes(ev);
+      if (times) share(ev.title, eventShareText({ e: ev, ...times }));
+      return;
+    }
     case "toggle-search":
       setState({ searchOpen: !state.searchOpen, query: state.searchOpen ? "" : state.query });
       render();
@@ -2408,6 +2479,10 @@ loadHelplines().then((lines) => {
   if (route().view === "near") render();
 });
 loadCatalog().catch(() => {});
+loadEvents().then(({ window: w, events }) => {
+  setState({ events, eventWindow: w });
+  if (route().view === "near" && events.length) updateList();
+});
 
 // A new version of the site installs itself in the background (sw.js) and takes over. A page
 // opened a moment ago, or not being looked at, reloads into it at once; a page someone is using
